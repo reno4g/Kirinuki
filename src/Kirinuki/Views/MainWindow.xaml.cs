@@ -1,0 +1,263 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using Kirinuki.Core.Library;
+using Kirinuki.Shell;
+using Microsoft.Win32;
+
+namespace Kirinuki.Views;
+
+internal partial class MainWindow : Window
+{
+    private readonly AppController _controller;
+    private List<CaptureListItem> _items = [];
+    private Point? _dragStart;
+    private string? _lastExportFolder;
+
+    public MainWindow(AppController controller)
+    {
+        _controller = controller;
+        InitializeComponent();
+        Editor.Finished += Editor_Finished;
+        Activated += (_, _) => { if (!Editor.IsOpen) Reload(); };
+        Reload();
+    }
+
+    public string CaptureTooltip => $"範囲を選んで撮影 ({_controller.Settings.Hotkey})";
+
+    private CaptureListItem? Current => HistoryList.SelectedItem as CaptureListItem;
+
+    private IReadOnlyList<CaptureItem> SelectedItems =>
+        HistoryList.SelectedItems.Cast<CaptureListItem>().Select(i => i.Item).ToList();
+
+    public void ShowAndActivate()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        // Windows blocks focus stealing from a background app; a topmost flip brings us forward anyway.
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    /// <summary>Re-reads the work folder, keeping the selection (or selecting <paramref name="select"/>).</summary>
+    public void Reload(CaptureItem? select = null)
+    {
+        var store = _controller.Store;
+        FolderText.Text = store.Folder;
+        var captures = store.List();
+        var fresh = captures.Select(c => new CaptureListItem(c)).ToList();
+
+        var unchanged = select is null && fresh.Count == _items.Count &&
+                        fresh.Zip(_items).All(p => p.First.Item.FullPath == p.Second.Item.FullPath && p.First.Stamp == p.Second.Stamp);
+        if (!unchanged)
+        {
+            var keep = select is not null
+                ? new HashSet<string> { select.FullPath }
+                : SelectedItems.Select(i => i.FullPath).ToHashSet();
+            _items = fresh;
+            HistoryList.ItemsSource = _items;
+            foreach (var item in _items.Where(i => keep.Contains(i.Item.FullPath)))
+            {
+                HistoryList.SelectedItems.Add(item);
+            }
+            if (HistoryList.SelectedItems.Count == 0 && _items.Count > 0) HistoryList.SelectedIndex = 0;
+            if (HistoryList.SelectedItem is not null) HistoryList.ScrollIntoView(HistoryList.SelectedItem);
+            UpdateViewer();
+        }
+
+        EmptyText.Text = _items.Count == 0
+            ? $"まだキャプチャがありません\n{_controller.Settings.Hotkey} か「撮影」で\n画面の一部を撮れます"
+            : "";
+    }
+
+    private void UpdateViewer()
+    {
+        var count = HistoryList.SelectedItems.Count;
+        EditButton.IsEnabled = count == 1;
+        ExportButton.IsEnabled = count > 0;
+        DeleteButton.IsEnabled = count > 0;
+
+        Preview.Source = null;
+        SelectionInfo.Text = "";
+        CopyOverlay.Visibility = Visibility.Collapsed;
+        if (count > 1)
+        {
+            SelectionInfo.Text = $"{count} 件を選択中";
+            return;
+        }
+        if (Current is not { } current) return;
+        try
+        {
+            Preview.Source = CaptureStore.LoadBitmap(current.Item.FullPath);
+            CopyOverlay.Visibility = Visibility.Visible;
+        }
+        catch (Exception e) when (e is IOException or FormatException or NotSupportedException or UnauthorizedAccessException)
+        {
+            SelectionInfo.Text = "画像を読み込めませんでした";
+            Log.Warn($"preview failed: {current.Item.FullPath}: {e.Message}");
+        }
+    }
+
+    private void HistoryList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e) => UpdateViewer();
+
+    private async void Capture_Click(object sender, RoutedEventArgs e) => await _controller.CaptureAsync();
+
+    private void Copy_Click(object sender, RoutedEventArgs e) => CopyCurrent();
+
+    private void CopyCurrent()
+    {
+        if (Preview.Source is not BitmapSource image) return;
+        ShowToast(ClipboardHelper.TrySetImage(image) ? "コピーしました" : "クリップボードが使用中でした。もう一度お試しください");
+    }
+
+    private void Edit_Click(object sender, RoutedEventArgs e) => OpenEditor();
+
+    private void OpenEditor()
+    {
+        if (HistoryList.SelectedItems.Count != 1 || Current is not { } current) return;
+        try
+        {
+            Editor.Open(current.Item, _controller.Store);
+        }
+        catch (Exception ex) when (ex is IOException or FormatException or NotSupportedException or UnauthorizedAccessException)
+        {
+            Log.Error("editor open failed", ex);
+            MessageBox.Show(this, $"画像を開けませんでした。\n{ex.Message}", "Kirinuki", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        SetEditing(true);
+    }
+
+    private void Editor_Finished(object? sender, bool saved)
+    {
+        SetEditing(false);
+        Reload();
+        if (saved) ShowToast("保存してコピーしました");
+    }
+
+    private void SetEditing(bool editing)
+    {
+        Editor.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPane.IsEnabled = !editing;
+        Toolbar.IsEnabled = !editing;
+        Preview.Visibility = editing ? Visibility.Hidden : Visibility.Visible;
+        CopyOverlay.Visibility = editing || Preview.Source is null ? Visibility.Collapsed : Visibility.Visible;
+        if (editing) Editor.Focus();
+    }
+
+    private void Export_Click(object sender, RoutedEventArgs e)
+    {
+        var items = SelectedItems;
+        if (items.Count == 0) return;
+        var dialog = new OpenFolderDialog { Title = $"{items.Count} 件の書き出し先を選択" };
+        if (_lastExportFolder is not null) dialog.InitialDirectory = _lastExportFolder;
+        if (dialog.ShowDialog(this) != true) return;
+        _lastExportFolder = dialog.FolderName;
+        try
+        {
+            var written = _controller.Store.Export(items, dialog.FolderName);
+            ShowToast($"{written.Count} 件を書き出しました");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("export failed", ex);
+            MessageBox.Show(this, $"書き出しに失敗しました。\n{ex.Message}", "Kirinuki", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void Reveal_Click(object sender, RoutedEventArgs e)
+    {
+        if (Current is not { } current) return;
+        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{current.Item.FullPath}\"") { UseShellExecute = true });
+    }
+
+    private void Delete_Click(object sender, RoutedEventArgs e) => DeleteSelected();
+
+    private void DeleteSelected()
+    {
+        var items = SelectedItems;
+        if (items.Count == 0) return;
+        var message = items.Count == 1 ? "この画像をごみ箱に移動しますか？" : $"{items.Count} 件の画像をごみ箱に移動しますか？";
+        if (MessageBox.Show(this, message, "Kirinuki", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+
+        var index = HistoryList.SelectedIndex;
+        Preview.Source = null;
+        foreach (var item in items)
+        {
+            try
+            {
+                _controller.Store.Delete(item);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+            {
+                Log.Error($"delete failed: {item.FullPath}", ex);
+            }
+        }
+        HistoryList.SelectedItems.Clear();
+        Reload();
+        if (_items.Count > 0) HistoryList.SelectedIndex = Math.Clamp(index, 0, _items.Count - 1);
+    }
+
+    private void Settings_Click(object sender, RoutedEventArgs e) => _controller.ShowSettings();
+
+    private void Folder_Click(object sender, RoutedEventArgs e) => _controller.OpenWorkFolder();
+
+    // Drag the preview out as a file, e.g. into a browser upload box or chat window.
+    private void Preview_MouseDown(object sender, MouseButtonEventArgs e) => _dragStart = e.GetPosition(this);
+
+    private void Preview_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragStart is not { } start || e.LeftButton != MouseButtonState.Pressed || Current is not { } current) return;
+        var delta = e.GetPosition(this) - start;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        _dragStart = null;
+        var data = new DataObject(DataFormats.FileDrop, new[] { current.Item.FullPath });
+        DragDrop.DoDragDrop(Preview, data, DragDropEffects.Copy);
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (Editor.IsOpen || e.Handled) return;
+        var ctrl = Keyboard.Modifiers == ModifierKeys.Control;
+        switch (e.Key)
+        {
+            case Key.C when ctrl:
+                CopyCurrent();
+                e.Handled = true;
+                break;
+            case Key.E when ctrl:
+                OpenEditor();
+                e.Handled = true;
+                break;
+            case Key.Delete:
+                DeleteSelected();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void ShowToast(string message)
+    {
+        ToastText.Text = message;
+        var fade = new DoubleAnimationUsingKeyFrames();
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(120))));
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1600))));
+        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(2000))));
+        Toast.BeginAnimation(OpacityProperty, fade);
+    }
+
+    /// <summary>Closing just hides to the tray; quitting is in the tray menu.</summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        e.Cancel = true;
+        if (Editor.IsOpen && !Editor.TryClose()) return;
+        Hide();
+    }
+}

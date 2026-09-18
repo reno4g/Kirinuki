@@ -93,9 +93,13 @@ public sealed class CaptureStore
         return path;
     }
 
-    /// <summary>Writes via a temp file so a failed write never leaves a half-written PNG behind.</summary>
+    /// <summary>
+    /// Writes via a temp file so a failed write never leaves a half-written PNG behind.
+    /// Overwrites keep the original creation time, which is what the history is ordered by.
+    /// </summary>
     public static void WritePng(BitmapSource image, string path)
     {
+        DateTime? createdAt = File.Exists(path) ? File.GetCreationTime(path) : null;
         var temp = path + ".tmp";
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
@@ -104,6 +108,7 @@ public sealed class CaptureStore
             encoder.Save(stream);
         }
         File.Move(temp, path, overwrite: true);
+        if (createdAt is { } time) File.SetCreationTime(path, time);
     }
 
     /// <summary>Loads fully into memory so the file is not locked afterwards.</summary>

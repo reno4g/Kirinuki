@@ -38,6 +38,20 @@ public class CaptureStoreTests
     }
 
     [Fact]
+    public void Overwriting_keeps_creation_time_so_history_order_is_stable()
+    {
+        using var temp = new TempFolder();
+        var store = new CaptureStore(temp.Path, () => Noon);
+        var item = store.Save(TestImages.Solid(2, 2, Colors.Red));
+        File.SetCreationTime(item.FullPath, Noon.AddDays(-1));
+
+        CaptureStore.WritePng(TestImages.Solid(5, 5, Colors.Blue), item.FullPath);
+
+        Assert.Equal(Noon.AddDays(-1), File.GetCreationTime(item.FullPath));
+        Assert.Equal(5, CaptureStore.LoadBitmap(item.FullPath).PixelWidth);
+    }
+
+    [Fact]
     public void Save_creates_hidden_sidecar_folder()
     {
         using var temp = new TempFolder();
