@@ -1,10 +1,13 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Kirinuki.Core.Library;
+using Kirinuki.Core.Settings;
 using Kirinuki.Shell;
 using Microsoft.Win32;
 
@@ -14,8 +17,10 @@ internal partial class MainWindow : Window
 {
     private readonly AppController _controller;
     private List<CaptureListItem> _items = [];
+    private HistoryView _view;
     private Point? _dragStart;
     private string? _lastExportFolder;
+    private bool _thumbnailPassQueued;
 
     public MainWindow(AppController controller)
     {
@@ -24,15 +29,18 @@ internal partial class MainWindow : Window
         Editor.Finished += Editor_Finished;
         Activated += (_, _) => { if (!Editor.IsOpen) Reload(); };
         Reload();
-        UpdateViewer();
+        SetView(controller.Settings.View, remember: false);
     }
 
     public string CaptureTooltip => $"範囲を選んで撮影 ({_controller.Settings.Hotkey})";
 
-    private CaptureListItem? Current => HistoryList.SelectedItem as CaptureListItem;
+    /// <summary>The list the user is looking at; selection lives here and is copied on switch.</summary>
+    private ListBox ActiveList => _view == HistoryView.Grid ? GridList : HistoryList;
+
+    private CaptureListItem? Current => ActiveList.SelectedItem as CaptureListItem;
 
     private IReadOnlyList<CaptureItem> SelectedItems =>
-        HistoryList.SelectedItems.Cast<CaptureListItem>().Select(i => i.Item).ToList();
+        ActiveList.SelectedItems.Cast<CaptureListItem>().Select(i => i.Item).ToList();
 
     public void ShowAndActivate()
     {
@@ -45,13 +53,19 @@ internal partial class MainWindow : Window
         Focus();
     }
 
+    /// <summary>A fresh capture is shown large, even when browsing the grid.</summary>
+    public void ShowCaptured(CaptureItem item)
+    {
+        SetView(HistoryView.List, remember: false);
+        Reload(select: item);
+    }
+
     /// <summary>Re-reads the work folder, keeping the selection (or selecting <paramref name="select"/>).</summary>
     public void Reload(CaptureItem? select = null)
     {
         var store = _controller.Store;
         FolderText.Text = store.Folder;
-        var captures = store.List();
-        var fresh = captures.Select(c => new CaptureListItem(c)).ToList();
+        var fresh = store.List().Select(c => new CaptureListItem(c)).ToList();
 
         var unchanged = select is null && fresh.Count == _items.Count &&
                         fresh.Zip(_items).All(p => p.First.Item.FullPath == p.Second.Item.FullPath && p.First.Stamp == p.Second.Stamp);
@@ -62,23 +76,106 @@ internal partial class MainWindow : Window
                 : SelectedItems.Select(i => i.FullPath).ToHashSet();
             _items = fresh;
             HistoryList.ItemsSource = _items;
+            GridList.ItemsSource = _items;
+            var list = ActiveList;
             foreach (var item in _items.Where(i => keep.Contains(i.Item.FullPath)))
             {
-                HistoryList.SelectedItems.Add(item);
+                list.SelectedItems.Add(item);
             }
-            if (HistoryList.SelectedItems.Count == 0 && _items.Count > 0) HistoryList.SelectedIndex = 0;
-            if (HistoryList.SelectedItem is not null) HistoryList.ScrollIntoView(HistoryList.SelectedItem);
+            if (list.SelectedItems.Count == 0 && _items.Count > 0) list.SelectedIndex = 0;
+            if (list.SelectedItem is not null) list.ScrollIntoView(list.SelectedItem);
             UpdateViewer();
+            QueueThumbnailPass();
         }
 
-        EmptyText.Text = _items.Count == 0
+        var empty = _items.Count == 0
             ? $"まだキャプチャがありません\n{_controller.Settings.Hotkey} か「撮影」で\n画面の一部を撮れます"
             : "";
+        EmptyText.Text = empty;
+        GridEmptyText.Text = empty;
     }
+
+    // ---- list / grid ------------------------------------------------------------------
+
+    private void SetView(HistoryView view, bool remember)
+    {
+        var previous = ActiveList;
+        _view = view;
+        var next = ActiveList;
+
+        if (!ReferenceEquals(previous, next))
+        {
+            var selected = previous.SelectedItems.Cast<object>().ToList();
+            next.SelectedItems.Clear();
+            foreach (var item in selected) next.SelectedItems.Add(item);
+            if (next.SelectedItem is not null) next.ScrollIntoView(next.SelectedItem);
+        }
+
+        ListLayout.Visibility = view == HistoryView.List ? Visibility.Visible : Visibility.Collapsed;
+        GridLayout.Visibility = view == HistoryView.Grid ? Visibility.Visible : Visibility.Collapsed;
+        (view == HistoryView.Grid ? GridViewButton : ListViewButton).IsChecked = true;
+        if (remember) _controller.SaveView(view);
+        UpdateViewer();
+        QueueThumbnailPass();
+    }
+
+    private void View_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || sender is not RadioButton { Tag: string tag } || !Enum.TryParse<HistoryView>(tag, out var view) || view == _view) return;
+        SetView(view, remember: true);
+        ActiveList.Focus();
+    }
+
+    private void GridItem_DoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        e.Handled = true;
+        OpenLarge();
+    }
+
+    /// <summary>Grid → list with the clicked image in the large preview (for this session only).</summary>
+    private void OpenLarge()
+    {
+        if (Current is not { } current) return;
+        GridList.SelectedItems.Clear();
+        GridList.SelectedItem = current;
+        SetView(HistoryView.List, remember: false);
+    }
+
+    private void List_ScrollChanged(object sender, ScrollChangedEventArgs e) => QueueThumbnailPass();
+
+    /// <summary>Runs after layout settles so container positions are current.</summary>
+    private void QueueThumbnailPass()
+    {
+        if (_thumbnailPassQueued) return;
+        _thumbnailPassQueued = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _thumbnailPassQueued = false;
+            LoadVisibleThumbnails();
+        }, DispatcherPriority.Background);
+    }
+
+    /// <summary>Decodes thumbnails only for items on (or just beyond) screen.</summary>
+    private void LoadVisibleThumbnails()
+    {
+        var list = ActiveList;
+        if (!list.IsVisible) return;
+        var margin = list.ActualHeight / 2;
+        var viewport = new Rect(0, -margin, list.ActualWidth, list.ActualHeight + margin * 2);
+        for (var i = 0; i < _items.Count; i++)
+        {
+            if (list.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement container || !container.IsVisible) continue;
+            var bounds = container.TransformToAncestor(list).TransformBounds(new Rect(container.RenderSize));
+            if (bounds.IntersectsWith(viewport)) _items[i].EnsureThumbnail();
+        }
+    }
+
+    // ---- viewer -----------------------------------------------------------------------
 
     private void UpdateViewer()
     {
-        var count = HistoryList.SelectedItems.Count;
+        var count = ActiveList.SelectedItems.Count;
         EditButton.IsEnabled = count == 1;
         ExportButton.IsEnabled = count > 0;
         DeleteButton.IsEnabled = count > 0;
@@ -86,6 +183,8 @@ internal partial class MainWindow : Window
         Preview.Source = null;
         SelectionInfo.Text = "";
         CopyOverlay.Visibility = Visibility.Collapsed;
+        // The grid has no preview; skip decoding the full image there.
+        if (_view == HistoryView.Grid) return;
         if (count > 1)
         {
             SelectionInfo.Text = $"{count} 件を選択中";
@@ -104,7 +203,10 @@ internal partial class MainWindow : Window
         }
     }
 
-    private void HistoryList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e) => UpdateViewer();
+    private void HistoryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, ActiveList)) UpdateViewer();
+    }
 
     private async void Capture_Click(object sender, RoutedEventArgs e) => await _controller.CaptureAsync();
 
@@ -112,7 +214,18 @@ internal partial class MainWindow : Window
 
     private void CopyCurrent()
     {
-        if (Preview.Source is not BitmapSource image) return;
+        if (ActiveList.SelectedItems.Count != 1 || Current is not { } current) return;
+        BitmapSource image;
+        try
+        {
+            image = Preview.Source as BitmapSource ?? CaptureStore.LoadBitmap(current.Item.FullPath);
+        }
+        catch (Exception e) when (e is IOException or FormatException or NotSupportedException or UnauthorizedAccessException)
+        {
+            ShowToast("画像を読み込めませんでした");
+            Log.Warn($"copy failed: {current.Item.FullPath}: {e.Message}");
+            return;
+        }
         ShowToast(ClipboardHelper.TrySetImage(image) ? "コピーしました" : "クリップボードが使用中でした。もう一度お試しください");
     }
 
@@ -120,7 +233,9 @@ internal partial class MainWindow : Window
 
     private void OpenEditor()
     {
-        if (HistoryList.SelectedItems.Count != 1 || Current is not { } current) return;
+        if (ActiveList.SelectedItems.Count != 1 || Current is not { } current) return;
+        // The editor lives in the list layout's viewer pane.
+        if (_view == HistoryView.Grid) OpenLarge();
         try
         {
             Editor.Open(current.Item, _controller.Store);
@@ -186,7 +301,8 @@ internal partial class MainWindow : Window
         var message = items.Count == 1 ? "この画像をごみ箱に移動しますか？" : $"{items.Count} 件の画像をごみ箱に移動しますか？";
         if (MessageBox.Show(this, message, "Kirinuki", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
 
-        var index = HistoryList.SelectedIndex;
+        var list = ActiveList;
+        var index = list.SelectedIndex;
         Preview.Source = null;
         foreach (var item in items)
         {
@@ -199,9 +315,9 @@ internal partial class MainWindow : Window
                 Log.Error($"delete failed: {item.FullPath}", ex);
             }
         }
-        HistoryList.SelectedItems.Clear();
+        list.SelectedItems.Clear();
         Reload();
-        if (_items.Count > 0) HistoryList.SelectedIndex = Math.Clamp(index, 0, _items.Count - 1);
+        if (_items.Count > 0) list.SelectedIndex = Math.Clamp(index, 0, _items.Count - 1);
     }
 
     private void Settings_Click(object sender, RoutedEventArgs e) => _controller.ShowSettings();
@@ -239,6 +355,10 @@ internal partial class MainWindow : Window
                 break;
             case Key.Delete:
                 DeleteSelected();
+                e.Handled = true;
+                break;
+            case Key.Enter when _view == HistoryView.Grid && ActiveList.SelectedItems.Count == 1:
+                OpenLarge();
                 e.Handled = true;
                 break;
         }

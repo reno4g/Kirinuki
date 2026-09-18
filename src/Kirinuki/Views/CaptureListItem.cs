@@ -24,20 +24,20 @@ internal sealed class CaptureListItem : INotifyPropertyChanged
 
     public string Label => Item.CreatedAt.ToString("yyyy/MM/dd HH:mm:ss");
 
-    public ImageSource? Thumbnail
-    {
-        get
-        {
-            if (_thumbnail is null && !_loading)
-            {
-                _loading = true;
-                _ = LoadAsync();
-            }
-            return _thumbnail;
-        }
-    }
+    public ImageSource? Thumbnail => _thumbnail;
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// Called once the row scrolls near the viewport. Not triggered by the binding itself,
+    /// because the grid's WrapPanel creates every item up front.
+    /// </summary>
+    public void EnsureThumbnail()
+    {
+        if (_thumbnail is not null || _loading) return;
+        _loading = true;
+        _ = LoadAsync();
+    }
 
     private async Task LoadAsync()
     {

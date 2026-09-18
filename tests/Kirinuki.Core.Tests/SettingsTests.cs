@@ -11,11 +11,22 @@ public class SettingsTests
         using var temp = new TempFolder();
         var store = new SettingsStore(Path.Combine(temp.Path, "a", "settings.json"));
 
-        store.Save(new AppSettings { WorkFolder = @"D:\caps", Hotkey = new HotkeySetting(ModifierKeys.Alt, Key.S) });
+        store.Save(new AppSettings { WorkFolder = @"D:\caps", Hotkey = new HotkeySetting(ModifierKeys.Alt, Key.S), View = HistoryView.Grid });
         var loaded = store.Load();
 
         Assert.Equal(@"D:\caps", loaded.WorkFolder);
         Assert.Equal(new HotkeySetting(ModifierKeys.Alt, Key.S), loaded.Hotkey);
+        Assert.Equal(HistoryView.Grid, loaded.View);
+    }
+
+    [Fact]
+    public void Settings_written_before_the_view_option_existed_default_to_list()
+    {
+        using var temp = new TempFolder();
+        var path = Path.Combine(temp.Path, "settings.json");
+        File.WriteAllText(path, """{ "WorkFolder": "D:\\caps" }""");
+
+        Assert.Equal(HistoryView.List, new SettingsStore(path).Load().View);
     }
 
     [Fact]

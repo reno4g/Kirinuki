@@ -85,7 +85,7 @@ internal sealed class AppController
 
             if (!copied) NotifyError("コピーできませんでした", "クリップボードが使用中でした。画像は保存されています。");
             ShowMainWindow();
-            _main!.Reload(select: item);
+            _main!.ShowCaptured(item);
         }
         finally
         {
@@ -101,6 +101,20 @@ internal sealed class AppController
         var accepted = window.ShowDialog() == true;
         if (accepted) ApplySettings(window.Result);
         RegisterHotkey();
+    }
+
+    public void SaveView(HistoryView view)
+    {
+        if (Settings.View == view) return;
+        Settings.View = view;
+        try
+        {
+            _settingsStore.Save(Settings);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"view setting not saved: {e.Message}");
+        }
     }
 
     private void ApplySettings(AppSettings settings)

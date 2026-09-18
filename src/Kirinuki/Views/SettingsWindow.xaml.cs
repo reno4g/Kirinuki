@@ -7,11 +7,13 @@ namespace Kirinuki.Views;
 
 internal partial class SettingsWindow : Window
 {
+    private readonly AppSettings _current;
     private HotkeySetting _hotkey;
 
     public SettingsWindow(AppSettings current)
     {
         InitializeComponent();
+        _current = current;
         FolderBox.Text = current.WorkFolder;
         _hotkey = current.Hotkey;
         HotkeyBox.Text = _hotkey.ToString();
@@ -70,7 +72,7 @@ internal partial class SettingsWindow : Window
             MessageBox.Show(this, $"このフォルダは使えません。\n{ex.Message}", "Kirinuki", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
-        Result = new AppSettings { WorkFolder = folder, Hotkey = _hotkey };
+        Result = new AppSettings { WorkFolder = folder, Hotkey = _hotkey, View = _current.View };
         DialogResult = true;
     }
 }

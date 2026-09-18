@@ -10,9 +10,14 @@ public sealed class AppSettings
 
     public HotkeySetting Hotkey { get; set; } = HotkeySetting.Default;
 
+    /// <summary>Last history layout the user chose in the main window.</summary>
+    public HistoryView View { get; set; } = HistoryView.List;
+
     public static string DefaultWorkFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Kirinuki");
 }
+
+public enum HistoryView { List, Grid }
 
 public sealed record HotkeySetting(ModifierKeys Modifiers, Key Key)
 {
