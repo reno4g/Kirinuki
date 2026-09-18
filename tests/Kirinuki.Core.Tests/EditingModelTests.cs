@@ -111,6 +111,8 @@ public class EditStoreTests
         Assert.NotNull(loaded);
         Assert.Equal(EditStore.Serialize(document), EditStore.Serialize(loaded));
         Assert.Contains("\"Text\"", File.ReadAllText(path));
+        Assert.DoesNotContain("IsEmpty", File.ReadAllText(path));
+        Assert.DoesNotContain("Span", File.ReadAllText(path));
     }
 
     [Fact]

@@ -24,6 +24,7 @@ internal partial class MainWindow : Window
         Editor.Finished += Editor_Finished;
         Activated += (_, _) => { if (!Editor.IsOpen) Reload(); };
         Reload();
+        UpdateViewer();
     }
 
     public string CaptureTooltip => $"範囲を選んで撮影 ({_controller.Settings.Hotkey})";

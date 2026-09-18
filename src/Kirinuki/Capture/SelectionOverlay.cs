@@ -36,7 +36,7 @@ internal sealed class SelectionOverlay : Window
         ShowInTaskbar = false;
         Topmost = true;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Left = 0; Top = 0; Width = 1; Height = 1;
+        Width = 200; Height = 200;
         Cursor = Cursors.Cross;
         Background = Brushes.Black;
         Title = "Kirinuki - 範囲選択";
@@ -93,9 +93,6 @@ internal sealed class SelectionOverlay : Window
         Content = root;
 
         SourceInitialized += (_, _) => PlaceOnMonitor();
-        // Moving onto a monitor with another scale makes Windows suggest a rescaled size; pin it back.
-        DpiChanged += (_, _) => PlaceOnMonitor();
-        Loaded += (_, _) => PlaceOnMonitor();
     }
 
     /// <summary>Raised with the selected region cropped from the screenshot, or null when cancelled.</summary>
@@ -103,10 +100,15 @@ internal sealed class SelectionOverlay : Window
 
     public bool ContainsScreenPoint(int x, int y) => _bounds.Contains(x, y);
 
+    /// <summary>
+    /// Moves the window onto its monitor in physical pixels, then maximizes: WPF then sizes
+    /// its layout for that monitor's DPI itself (a borderless maximized window covers the taskbar too).
+    /// </summary>
     private void PlaceOnMonitor()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
-        Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, _bounds.X, _bounds.Y, _bounds.Width, _bounds.Height, Native.SWP_SHOWWINDOW);
+        Native.SetWindowPos(hwnd, Native.HWND_TOPMOST, _bounds.X + 10, _bounds.Y + 10, 200, 200, Native.SWP_NOACTIVATE);
+        WindowState = WindowState.Maximized;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

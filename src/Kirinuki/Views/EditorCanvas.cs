@@ -45,6 +45,7 @@ internal sealed class EditorCanvas : Canvas
     {
         Background = Brushes.Transparent;
         Focusable = true;
+        FocusVisualStyle = null;
         ClipToBounds = true;
         Loaded += (_, _) => ApplyDpiScale();
     }
@@ -310,7 +311,8 @@ internal sealed class EditorCanvas : Canvas
                     _handle = cropHandle;
                     _drag = DragMode.CropHandle;
                 }
-                else if (_cropDraft.Span.Contains(p))
+                // A draft covering the whole image can't move, so dragging inside it starts a new one.
+                else if (_cropDraft.Span.Contains(p) && _cropDraft.Span != new Rect(0, 0, _original.PixelWidth, _original.PixelHeight))
                 {
                     _drag = DragMode.CropMove;
                 }
@@ -459,10 +461,11 @@ internal sealed class EditorCanvas : Canvas
                 : HitAnnotation(p) is not null ? Cursors.SizeAll
                 : Cursors.Arrow;
         }
-        else if (_tool == EditorTool.Crop && _cropDraft is not null)
+        else if (_tool == EditorTool.Crop && _cropDraft is not null && _original is not null)
         {
+            var movable = _cropDraft.Span != new Rect(0, 0, _original.PixelWidth, _original.PixelHeight);
             Cursor = HitHandle(_cropDraft, p) is not null ? Cursors.SizeNWSE
-                : _cropDraft.Span.Contains(p) ? Cursors.SizeAll
+                : movable && _cropDraft.Span.Contains(p) ? Cursors.SizeAll
                 : Cursors.Cross;
         }
     }

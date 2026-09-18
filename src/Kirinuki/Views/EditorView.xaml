@@ -46,8 +46,8 @@
                     </StackPanel>
                     <Rectangle Style="{StaticResource Separator}" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2">
-                        <Button x:Name="UndoButton" Content="↶" FontSize="15" Padding="9,2" Margin="0,0,3,0" Click="Undo_Click" ToolTip="元に戻す (Ctrl+Z)" />
-                        <Button x:Name="RedoButton" Content="↷" FontSize="15" Padding="9,2" Click="Redo_Click" ToolTip="やり直し (Ctrl+Y)" />
+                        <Button x:Name="UndoButton" Content="&#xE7A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Padding="9,5" Margin="0,0,3,0" Click="Undo_Click" ToolTip="元に戻す (Ctrl+Z)" />
+                        <Button x:Name="RedoButton" Content="&#xE7A6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Padding="9,5" Click="Redo_Click" ToolTip="やり直し (Ctrl+Y)" />
                     </StackPanel>
                 </WrapPanel>
             </DockPanel>

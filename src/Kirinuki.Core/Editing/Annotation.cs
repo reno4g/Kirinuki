@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Windows;
 
 namespace Kirinuki.Core.Editing;
@@ -21,13 +22,18 @@ public sealed class Annotation
     public int TextSizeLevel { get; set; } = 1;
     public string Text { get; set; } = "";
 
+    [JsonIgnore]
     public bool IsLineLike => Kind is AnnotationKind.Arrow or AnnotationKind.Line;
+    [JsonIgnore]
     public bool IsEffect => Kind is AnnotationKind.Mosaic or AnnotationKind.Blur;
 
+    [JsonIgnore]
     public Point P1 => new(X1, Y1);
+    [JsonIgnore]
     public Point P2 => new(X2, Y2);
 
     /// <summary>Normalized rectangle spanned by the two points.</summary>
+    [JsonIgnore]
     public Rect Span => new(P1, P2);
 
     public Annotation Clone() => (Annotation)MemberwiseClone();
@@ -62,6 +68,7 @@ public sealed record PixelRect(int X, int Y, int Width, int Height)
         return new PixelRect(x1, y1, x2 - x1, y2 - y1);
     }
 
+    [JsonIgnore]
     public bool IsEmpty => Width <= 0 || Height <= 0;
 }
 
