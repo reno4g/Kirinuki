@@ -374,6 +374,18 @@ internal partial class MainWindow : Window
         Toast.BeginAnimation(OpacityProperty, fade);
     }
 
+    /// <summary>
+    /// Minimizing hides to the tray (taskbar button included). The window state goes back to
+    /// normal right away so the next show is the size it had before.
+    /// </summary>
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState != WindowState.Minimized) return;
+        WindowState = WindowState.Normal;
+        Hide();
+    }
+
     /// <summary>Closing just hides to the tray; quitting is in the tray menu.</summary>
     protected override void OnClosing(CancelEventArgs e)
     {
