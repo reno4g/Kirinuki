@@ -75,13 +75,13 @@
         <!-- Toolbar -->
         <Border x:Name="Toolbar" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,8">
             <DockPanel LastChildFill="False">
-                <Button Style="{StaticResource PrimaryBtn}" Click="Capture_Click" ToolTip="{Binding CaptureTooltip, RelativeSource={RelativeSource AncestorType=Window}}">
+                <Button Style="{StaticResource PrimaryBtn}" AutomationProperties.Name="撮影ボタン" Click="Capture_Click" ToolTip="{Binding CaptureTooltip, RelativeSource={RelativeSource AncestorType=Window}}">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="＋" Margin="0,0,6,0" />
                         <TextBlock Text="撮影" />
                     </StackPanel>
                 </Button>
-                <Button x:Name="RecordButton" Click="Record_Click" ToolTip="{Binding RecordTooltip, RelativeSource={RelativeSource AncestorType=Window}}">
+                <Button x:Name="RecordButton" AutomationProperties.Name="録画切り替え" Click="Record_Click" ToolTip="{Binding RecordTooltip, RelativeSource={RelativeSource AncestorType=Window}}">
                     <StackPanel Orientation="Horizontal">
                         <Rectangle x:Name="RecordDot" Width="10" Height="10" RadiusX="5" RadiusY="5" Fill="#DC2626" Margin="0,0,6,0" VerticalAlignment="Center" />
                         <TextBlock x:Name="RecordText" Text="録画" />
@@ -149,12 +149,13 @@
                 <Button x:Name="CopyOverlay" Style="{StaticResource OverlayBtn}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                         Margin="0,0,20,20" Click="Copy_Click" ToolTip="クリップボードにコピー (Ctrl+C)" Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="CopyOverlayIcon" Text="⧉" Margin="0,0,6,0" />
+                        <TextBlock x:Name="CopyOverlayIcon" Text="&#xE8C8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,1,6,0" />
                         <TextBlock x:Name="CopyOverlayText" Text="コピー" />
                     </StackPanel>
                 </Button>
 
                 <views:EditorView x:Name="Editor" Visibility="Collapsed" />
+                <views:VideoEditView x:Name="VideoEditor" Visibility="Collapsed" Background="{StaticResource BgBrush}" />
             </Grid>
         </Grid>
 

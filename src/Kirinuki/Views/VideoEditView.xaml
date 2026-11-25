@@ -1,0 +1,87 @@
+<UserControl x:Class="Kirinuki.Views.VideoEditView" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="True" FocusVisualStyle="{x:Null}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="10,8">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="キャンセル" Click="Cancel_Click" ToolTip="保存せずに閉じる (Esc)" />
+                    <Button x:Name="SaveButton" Content="切り抜いて保存" Style="{StaticResource PrimaryBtn}" Click="Save_Click" Margin="0"
+                            ToolTip="元の動画は残したまま、新しい動画として保存 (Ctrl+S)" />
+                </StackPanel>
+
+                <WrapPanel VerticalAlignment="Center">
+                    <ToggleButton x:Name="AudioToggle" Style="{StaticResource Btn}" IsChecked="True" Click="Audio_Click"
+                                  ToolTip="書き出す動画に音を含めるかどうか">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="AudioIcon" Text="&#xE767;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       VerticalAlignment="Center" Margin="0,1,6,0" />
+                            <TextBlock x:Name="AudioLabel" Text="音あり" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <Rectangle Style="{StaticResource Separator}" />
+                    <Button Content="開始をここに" Click="SetStart_Click" ToolTip="再生位置を開始点にする ([)" />
+                    <Button Content="終了をここに" Click="SetEnd_Click" ToolTip="再生位置を終了点にする (])" />
+                    <Button Content="全体に戻す" Click="ResetRange_Click" />
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1" Background="{StaticResource StageBrush}" ClipToBounds="True">
+            <MediaElement x:Name="Media" LoadedBehavior="Manual" UnloadedBehavior="Stop" Stretch="Uniform" Margin="24"
+                          ScrubbingEnabled="True" MediaOpened="Media_Opened" MediaEnded="Media_Ended" MediaFailed="Media_Failed" />
+            <Button x:Name="BigPlayButton" Click="PlayPause_Click" Cursor="Hand" FocusVisualStyle="{x:Null}"
+                    Width="72" Height="72" Background="#99000000" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Ellipse Fill="{TemplateBinding Background}" />
+                            <TextBlock Text="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="26"
+                                       Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="4,0,0,0" />
+                        </Grid>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </Grid>
+
+        <!-- Range bar: the kept span is highlighted between two handles. -->
+        <Border Grid.Row="2" Background="#1F1F23" Padding="16,12" Margin="24,12,24,0" CornerRadius="10">
+            <StackPanel>
+                <Grid x:Name="RangeArea" Height="42" SizeChanged="RangeArea_SizeChanged"
+                      MouseLeftButtonDown="RangeArea_MouseDown" MouseMove="RangeArea_MouseMove"
+                      MouseLeftButtonUp="RangeArea_MouseUp" Background="Transparent">
+                    <Border Background="#3F3F46" Height="26" CornerRadius="4" VerticalAlignment="Center" />
+                    <Border x:Name="KeptRange" Background="#2563EB" Opacity="0.55" Height="26" CornerRadius="4"
+                            HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <Rectangle x:Name="PlayHead" Width="2" Fill="White" HorizontalAlignment="Left" VerticalAlignment="Stretch" />
+                    <Border x:Name="StartHandle" Width="10" Height="42" Background="White" CornerRadius="3"
+                            HorizontalAlignment="Left" Cursor="SizeWE" />
+                    <Border x:Name="EndHandle" Width="10" Height="42" Background="White" CornerRadius="3"
+                            HorizontalAlignment="Left" Cursor="SizeWE" />
+                </Grid>
+                <DockPanel Margin="0,8,0,0">
+                    <Button x:Name="PlayButton" DockPanel.Dock="Left" Click="PlayPause_Click" Margin="0,0,10,0"
+                            Background="Transparent" BorderThickness="0" Foreground="White" Padding="6,2"
+                            Content="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                            ToolTip="再生 / 一時停止 (Space)" />
+                    <TextBlock x:Name="RangeText" Foreground="#D4D4D8" FontSize="12" VerticalAlignment="Center" />
+                    <TextBlock x:Name="SizeText" DockPanel.Dock="Right" Foreground="#A1A1AA" FontSize="12"
+                               VerticalAlignment="Center" HorizontalAlignment="Right" />
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,6">
+            <TextBlock x:Name="HintText" Foreground="{StaticResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"
+                       Text="つまみをドラッグして残す範囲を選択　｜　Space 再生 ・ [ 開始 ・ ] 終了 ・ Ctrl+S 保存 ・ Esc 閉じる" />
+        </Border>
+    </Grid>
+</UserControl>

@@ -27,7 +27,8 @@ internal partial class MainWindow : Window
         _controller = controller;
         InitializeComponent();
         Editor.Finished += Editor_Finished;
-        Activated += (_, _) => { if (!Editor.IsOpen) Reload(); };
+        VideoEditor.Finished += VideoEditor_Finished;
+        Activated += (_, _) => { if (!Editor.IsOpen && !VideoEditor.IsOpen) Reload(); };
         controller.Recording.StateChanged += (_, _) => UpdateRecordingState();
         controller.Recording.Elapsed += (_, elapsed) => RecordText.Text = $"停止 ({elapsed:m\\:ss})";
         Reload();
@@ -229,7 +230,8 @@ internal partial class MainWindow : Window
     private void SetCopyOverlay(bool asFile)
     {
         CopyOverlay.Visibility = Visibility.Visible;
-        CopyOverlayIcon.Text = asFile ? "" : "⧉";
+        // Segoe Fluent Icons: a page for "copy the file", the copy glyph for an image.
+        CopyOverlayIcon.Text = asFile ? "" : "";
         CopyOverlayText.Text = asFile ? "ファイルをコピー" : "コピー";
         CopyOverlay.ToolTip = asFile
             ? "ファイルとしてコピー (Ctrl+C)。エクスプローラーやチャットに貼り付けられます"
@@ -294,6 +296,14 @@ internal partial class MainWindow : Window
         if (ActiveList.SelectedItems.Count != 1 || Current is not { } current) return;
         // The editor lives in the list layout's viewer pane.
         if (_view == HistoryView.Grid) OpenLarge();
+
+        if (current.IsVideo)
+        {
+            Player.Close();
+            VideoEditor.Open(current.Item, _controller.Store);
+            SetEditing(true, video: true);
+            return;
+        }
         try
         {
             Editor.Open(current.Item, _controller.Store);
@@ -314,14 +324,27 @@ internal partial class MainWindow : Window
         if (saved) ShowToast("保存してコピーしました");
     }
 
-    private void SetEditing(bool editing)
+    private void VideoEditor_Finished(object? sender, CaptureItem? saved)
     {
-        Editor.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
+        SetEditing(false);
+        Reload(select: saved);
+        if (saved is not null) ShowToast("切り抜いた動画を保存しました");
+    }
+
+    private void SetEditing(bool editing, bool video = false)
+    {
+        Editor.Visibility = editing && !video ? Visibility.Visible : Visibility.Collapsed;
+        VideoEditor.Visibility = editing && video ? Visibility.Visible : Visibility.Collapsed;
         HistoryPane.IsEnabled = !editing;
         Toolbar.IsEnabled = !editing;
         Preview.Visibility = editing ? Visibility.Hidden : Visibility.Visible;
-        CopyOverlay.Visibility = editing || Preview.Source is null ? Visibility.Collapsed : Visibility.Visible;
-        if (editing) Editor.Focus();
+        if (editing)
+        {
+            CopyOverlay.Visibility = Visibility.Collapsed;
+            Player.Visibility = Visibility.Collapsed;
+            if (video) VideoEditor.Focus();
+            else Editor.Focus();
+        }
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)
@@ -399,7 +422,7 @@ internal partial class MainWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        if (Editor.IsOpen || e.Handled) return;
+        if (Editor.IsOpen || VideoEditor.IsOpen || e.Handled) return;
         var ctrl = Keyboard.Modifiers == ModifierKeys.Control;
         switch (e.Key)
         {
@@ -449,6 +472,7 @@ internal partial class MainWindow : Window
     {
         e.Cancel = true;
         if (Editor.IsOpen && !Editor.TryClose()) return;
+        if (VideoEditor.IsOpen) VideoEditor.TryClose();
         Hide();
     }
 }
