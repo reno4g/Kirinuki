@@ -97,6 +97,54 @@ internal static unsafe partial class Interop
         }
     }
 
+    /// <summary>
+    /// Seeks a source reader. Vortice's SetCurrentPosition overload does not move the read
+    /// position, so the COM method is called directly with a PROPVARIANT holding the time.
+    /// </summary>
+    public static void Seek(Vortice.MediaFoundation.IMFSourceReader reader, TimeSpan position)
+    {
+        const int setCurrentPositionSlot = 8;
+        const ushort VT_I8 = 20;
+
+        var instance = reader.NativePointer;
+        var setCurrentPosition = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, byte*, int>)(*(void***)instance)[setCurrentPositionSlot];
+
+        // PROPVARIANT: type tag up front, then the value at the 8-byte aligned union.
+        Span<byte> variant = stackalloc byte[24];
+        variant.Clear();
+        BitConverter.TryWriteBytes(variant, VT_I8);
+        BitConverter.TryWriteBytes(variant[8..], position.Ticks);
+
+        var timeFormat = Guid.Empty;
+        fixed (byte* value = variant)
+        {
+            Marshal.ThrowExceptionForHR(setCurrentPosition(instance, &timeFormat, value));
+        }
+    }
+
+    /// <summary>
+    /// Sets a UINT32 encoder parameter through ICodecAPI, which neither the sink writer
+    /// nor Vortice exposes directly. Returns false when the encoder does not support it.
+    /// </summary>
+    public static bool TrySetCodecValue(IntPtr codecApi, Guid parameter, uint value)
+    {
+        const int setValueSlot = 9;
+        const ushort VT_UI4 = 19;
+
+        if (codecApi == IntPtr.Zero) return false;
+        var setValue = (delegate* unmanaged[Stdcall]<IntPtr, Guid*, byte*, int>)(*(void***)codecApi)[setValueSlot];
+
+        Span<byte> variant = stackalloc byte[24];
+        variant.Clear();
+        BitConverter.TryWriteBytes(variant, VT_UI4);
+        BitConverter.TryWriteBytes(variant[8..], value);
+
+        fixed (byte* data = variant)
+        {
+            return setValue(codecApi, &parameter, data) >= 0;
+        }
+    }
+
     private static IntPtr GetActivationFactory(string runtimeClassName, Guid iid)
     {
         Marshal.ThrowExceptionForHR(WindowsCreateString(runtimeClassName, runtimeClassName.Length, out var classId));

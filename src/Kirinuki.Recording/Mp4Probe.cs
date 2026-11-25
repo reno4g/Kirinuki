@@ -12,7 +12,7 @@ public static class Mp4Probe
     {
         try
         {
-            MediaFactory.MFStartup(false).CheckError();
+            MediaFoundationRuntime.Startup();
             using var reader = MediaFactory.MFCreateSourceReaderFromURL(path, null);
 
             var durationTicks = Convert.ToInt64(

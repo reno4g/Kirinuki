@@ -26,7 +26,8 @@ public sealed class MonitorRecorder : IDisposable
     private readonly TimeSpan _frameInterval;
     private readonly object _gate = new();
     private readonly Stopwatch _elapsed = new();
-    private CapturedFrame? _pending;
+    private CapturedFrame? _latest;
+    private Task? _pacing;
     private bool _stopped;
 
     public MonitorRecorder(IntPtr monitor, string path, RecordingOptions options)
@@ -63,6 +64,7 @@ public sealed class MonitorRecorder : IDisposable
     public TimeSpan Duration { get; private set; }
     public int FramesWritten { get; private set; }
     public bool HasAudio => _audio is not null;
+    public bool HasCodecApi => _encoder.HasCodecApi;
 
     /// <summary>First failure seen while encoding, or null.</summary>
     public Exception? Error { get; private set; }
@@ -79,13 +81,10 @@ public sealed class MonitorRecorder : IDisposable
         _audio?.Start();
         _silenceTimer?.Change(SilenceInterval, SilenceInterval);
         _capture.Start();
+        _pacing = Task.Run(PaceFramesAsync);
     }
 
-    /// <summary>
-    /// Each frame is held until the next one arrives, so it can be written with the exact
-    /// time it stayed on screen. A still screen produces no frames at all, and this keeps
-    /// that stretch as one long frame instead of a hole in the timeline.
-    /// </summary>
+    /// <summary>Capture only reports changes; the newest frame is kept for the pacing loop.</summary>
     private void OnFrame(CapturedFrame frame)
     {
         FrameArrived?.Invoke();
@@ -96,40 +95,47 @@ public sealed class MonitorRecorder : IDisposable
                 frame.Dispose();
                 return;
             }
-            // Capture fires on every screen change; keep it to the target frame rate.
-            if (_pending is { } waiting && frame.Timestamp - waiting.Timestamp < _frameInterval)
-            {
-                frame.Dispose();
-                return;
-            }
-            FlushPending(frame.Timestamp);
-            _pending = frame;
+            _latest?.Dispose();
+            _latest = frame;
         }
     }
 
-    /// <summary>Writes the held frame, giving it the time up to <paramref name="until"/>.</summary>
-    private void FlushPending(TimeSpan until)
+    /// <summary>
+    /// Feeds the encoder at a steady frame rate, repeating the last frame while the screen
+    /// is still. A constant rate is what makes key frames land about once a second, which
+    /// is what seeking and trimming need; still frames cost almost nothing to encode.
+    /// </summary>
+    private async Task PaceFramesAsync()
     {
-        if (_pending is not { } frame) return;
-        _pending = null;
-        using (frame)
+        using var timer = new PeriodicTimer(_frameInterval);
+        while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
         {
-            var duration = until - frame.Timestamp;
-            if (duration < _frameInterval) duration = _frameInterval;
-            try
+            lock (_gate)
             {
-                _encoder.WriteFrame(frame.Texture, frame.Timestamp, duration);
+                if (_stopped) return;
+                WriteLatest();
             }
-            catch (Exception e)
-            {
-                // This runs on a WinRT callback thread, which swallows exceptions; keep
-                // the first one so the caller can report why a recording came out empty.
-                Error ??= e;
-                return;
-            }
-            Duration = frame.Timestamp + duration;
-            FramesWritten++;
         }
+    }
+
+    /// <summary>Caller holds the lock.</summary>
+    private void WriteLatest()
+    {
+        if (_latest is not { } frame) return;
+        var timestamp = _elapsed.Elapsed;
+        try
+        {
+            _encoder.WriteFrame(frame.Texture, timestamp, _frameInterval);
+        }
+        catch (Exception e)
+        {
+            // Runs off the UI thread, where an exception would be swallowed; keep the first
+            // one so the caller can report why a recording came out empty.
+            Error ??= e;
+            return;
+        }
+        Duration = timestamp + _frameInterval;
+        FramesWritten++;
     }
 
     private void OnAudio(byte[] pcm, int count, TimeSpan timestamp, TimeSpan duration)
@@ -160,11 +166,14 @@ public sealed class MonitorRecorder : IDisposable
         lock (_gate)
         {
             if (_stopped) return Path;
-            // The last held frame still belongs in the file, so flush before closing.
-            FlushPending(_elapsed.Elapsed);
+            // One final frame so the file ends at the moment the user pressed stop.
+            WriteLatest();
             _stopped = true;
         }
+        _pacing?.Wait(TimeSpan.FromSeconds(2));
         _silenceTimer?.Dispose();
+        _latest?.Dispose();
+        _latest = null;
         _capture.FrameArrived -= OnFrame;
         _capture.Dispose();
         if (_audio is not null)

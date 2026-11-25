@@ -41,9 +41,20 @@
 
         <DataTemplate x:Key="HistoryItemTemplate" DataType="{x:Type views:CaptureListItem}">
             <StackPanel>
-                <Border Height="130" Background="#E4E4E7" CornerRadius="4" ClipToBounds="True">
-                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                </Border>
+                <Grid Height="130">
+                    <Border Background="#E4E4E7" CornerRadius="4" ClipToBounds="True">
+                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Border>
+                    <!-- Recordings get a play mark and their length. -->
+                    <Border Visibility="{Binding VideoBadgeVisibility}" Background="#B3000000" CornerRadius="10"
+                            HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" Padding="7,2">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"
+                                       Foreground="White" VerticalAlignment="Center" Margin="0,0,5,0" />
+                            <TextBlock Text="{Binding DurationLabel}" Foreground="White" FontSize="11" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
                 <TextBlock Text="{Binding Label}" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="2,6,0,0" />
             </StackPanel>
         </DataTemplate>
@@ -68,6 +79,12 @@
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="＋" Margin="0,0,6,0" />
                         <TextBlock Text="撮影" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="RecordButton" Click="Record_Click" ToolTip="{Binding RecordTooltip, RelativeSource={RelativeSource AncestorType=Window}}">
+                    <StackPanel Orientation="Horizontal">
+                        <Rectangle x:Name="RecordDot" Width="10" Height="10" RadiusX="5" RadiusY="5" Fill="#DC2626" Margin="0,0,6,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="RecordText" Text="録画" />
                     </StackPanel>
                 </Button>
                 <Button x:Name="EditButton" Content="Edit" Click="Edit_Click" ToolTip="選択中の画像を編集 (Ctrl+E)" />
@@ -125,13 +142,15 @@
                         <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.45" />
                     </Image.Effect>
                 </Image>
+                <views:VideoPlayerView x:Name="Player" Visibility="Collapsed" />
+
                 <TextBlock x:Name="SelectionInfo" Foreground="#A1A1AA" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
 
                 <Button x:Name="CopyOverlay" Style="{StaticResource OverlayBtn}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                         Margin="0,0,20,20" Click="Copy_Click" ToolTip="クリップボードにコピー (Ctrl+C)" Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="⧉" Margin="0,0,6,0" />
-                        <TextBlock Text="コピー" />
+                        <TextBlock x:Name="CopyOverlayIcon" Text="⧉" Margin="0,0,6,0" />
+                        <TextBlock x:Name="CopyOverlayText" Text="コピー" />
                     </StackPanel>
                 </Button>
 

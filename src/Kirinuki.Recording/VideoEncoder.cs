@@ -29,12 +29,14 @@ public sealed unsafe class VideoEncoder : IDisposable
     private readonly int _videoStream;
     private readonly int? _audioStream;
     private readonly object _gate = new();
+    private IntPtr _codecApi;
     private long _lastVideoTicks = -1;
+    private long _lastKeyFrameTicks = long.MinValue;
     private bool _finished;
 
     public VideoEncoder(string path, int sourceWidth, int sourceHeight, VideoFormat format, ID3D11Device device, AudioFormatInfo? audio = null)
     {
-        MediaFactory.MFStartup(false).CheckError();
+        MediaFoundationRuntime.Startup();
         Format = format;
         Path = path;
 
@@ -50,11 +52,38 @@ public sealed unsafe class VideoEncoder : IDisposable
         _videoStream = AddVideoStream(sourceWidth, sourceHeight, format);
         if (audio is { } audioFormat) _audioStream = AddAudioStream(audioFormat);
         _writer.BeginWriting();
+        ConfigureEncoder(format);
     }
+
+    /// <summary>
+    /// Asks the encoder for a key frame every second. Key frames are what seeking and
+    /// trimming can land on, and the frame-count setting on the media type is not enough:
+    /// a still screen produces very few frames, so key frames are also forced by elapsed
+    /// time in <see cref="WriteFrame"/>.
+    /// </summary>
+    private void ConfigureEncoder(VideoFormat format)
+    {
+        try
+        {
+            _codecApi = _writer.GetServiceForStream(_videoStream, Guid.Empty, ICodecApiIid);
+            Interop.TrySetCodecValue(_codecApi, CodecApiGopSize, (uint)(format.Fps * KeyFrameIntervalSeconds));
+        }
+        catch (SharpGenException)
+        {
+            _codecApi = IntPtr.Zero;
+        }
+    }
+
+    private static readonly Guid ICodecApiIid = new("901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
+    private static readonly Guid CodecApiGopSize = new("95f31b26-95a4-41aa-9303-246a7fc6eef1");
+    private static readonly Guid CodecApiForceKeyFrame = new("398c1b98-8353-475a-9ef2-8f265d260345");
 
     public VideoFormat Format { get; }
     public string Path { get; }
     public bool HasAudio => _audioStream is not null;
+
+    /// <summary>Whether the encoder exposed the controls used to force key frames.</summary>
+    public bool HasCodecApi => _codecApi != IntPtr.Zero;
 
     private static IMFDXGIDeviceManager? CreateDeviceManager(ID3D11Device device)
     {
@@ -129,6 +158,13 @@ public sealed unsafe class VideoEncoder : IDisposable
         lock (_gate)
         {
             if (_finished || timestamp.Ticks <= _lastVideoTicks) return;
+
+            // Force a key frame once a second of recorded time has passed, so the clip can
+            // be cut or seeked near any point even when the screen barely changes.
+            if (timestamp.Ticks - _lastKeyFrameTicks >= TimeSpan.TicksPerSecond * KeyFrameIntervalSeconds)
+            {
+                if (Interop.TrySetCodecValue(_codecApi, CodecApiForceKeyFrame, 1)) _lastKeyFrameTicks = timestamp.Ticks;
+            }
             using var buffer = MediaFactory.MFCreateDXGISurfaceBuffer(ID3D11Texture2DGuid, texture, 0, false);
             // A fresh DXGI buffer reports length 0; without a length the writer rejects the sample.
             using (var buffer2D = buffer.QueryInterface<IMF2DBuffer>())

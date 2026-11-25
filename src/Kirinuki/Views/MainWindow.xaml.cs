@@ -28,11 +28,16 @@ internal partial class MainWindow : Window
         InitializeComponent();
         Editor.Finished += Editor_Finished;
         Activated += (_, _) => { if (!Editor.IsOpen) Reload(); };
+        controller.Recording.StateChanged += (_, _) => UpdateRecordingState();
+        controller.Recording.Elapsed += (_, elapsed) => RecordText.Text = $"停止 ({elapsed:m\\:ss})";
         Reload();
         SetView(controller.Settings.View, remember: false);
+        UpdateRecordingState();
     }
 
     public string CaptureTooltip => $"範囲を選んで撮影 ({_controller.Settings.Hotkey})";
+
+    public string RecordTooltip => $"画面を録画 ({_controller.Settings.Recording.Hotkey})";
 
     /// <summary>The list the user is looking at; selection lives here and is copied on switch.</summary>
     private ListBox ActiveList => _view == HistoryView.Grid ? GridList : HistoryList;
@@ -65,7 +70,7 @@ internal partial class MainWindow : Window
     {
         var store = _controller.Store;
         FolderText.Text = store.Folder;
-        var fresh = store.List().Select(c => new CaptureListItem(c)).ToList();
+        var fresh = store.List().Select(c => new CaptureListItem(c, store)).ToList();
 
         var unchanged = select is null && fresh.Count == _items.Count &&
                         fresh.Zip(_items).All(p => p.First.Item.FullPath == p.Second.Item.FullPath && p.First.Stamp == p.Second.Stamp);
@@ -181,6 +186,9 @@ internal partial class MainWindow : Window
         DeleteButton.IsEnabled = count > 0;
 
         Preview.Source = null;
+        Preview.Visibility = Visibility.Visible;
+        Player.Close();
+        Player.Visibility = Visibility.Collapsed;
         SelectionInfo.Text = "";
         CopyOverlay.Visibility = Visibility.Collapsed;
         // The grid has no preview; skip decoding the full image there.
@@ -191,16 +199,41 @@ internal partial class MainWindow : Window
             return;
         }
         if (Current is not { } current) return;
+
+        if (current.IsVideo)
+        {
+            ShowVideo(current);
+            return;
+        }
         try
         {
             Preview.Source = CaptureStore.LoadBitmap(current.Item.FullPath);
-            CopyOverlay.Visibility = Visibility.Visible;
+            SetCopyOverlay(asFile: false);
         }
         catch (Exception e) when (e is IOException or FormatException or NotSupportedException or UnauthorizedAccessException)
         {
             SelectionInfo.Text = "画像を読み込めませんでした";
             Log.Warn($"preview failed: {current.Item.FullPath}: {e.Message}");
         }
+    }
+
+    private void ShowVideo(CaptureListItem item)
+    {
+        Preview.Visibility = Visibility.Collapsed;
+        Player.Visibility = Visibility.Visible;
+        Player.Open(item.Item.FullPath);
+        SetCopyOverlay(asFile: true);
+    }
+
+    /// <summary>A video goes to the clipboard as a file; an image goes as the picture itself.</summary>
+    private void SetCopyOverlay(bool asFile)
+    {
+        CopyOverlay.Visibility = Visibility.Visible;
+        CopyOverlayIcon.Text = asFile ? "" : "⧉";
+        CopyOverlayText.Text = asFile ? "ファイルをコピー" : "コピー";
+        CopyOverlay.ToolTip = asFile
+            ? "ファイルとしてコピー (Ctrl+C)。エクスプローラーやチャットに貼り付けられます"
+            : "クリップボードにコピー (Ctrl+C)";
     }
 
     private void HistoryList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -210,11 +243,36 @@ internal partial class MainWindow : Window
 
     private async void Capture_Click(object sender, RoutedEventArgs e) => await _controller.CaptureAsync();
 
+    private void Record_Click(object sender, RoutedEventArgs e) => _controller.Recording.Toggle();
+
+    private void UpdateRecordingState()
+    {
+        var recording = _controller.Recording.IsRecording;
+        RecordText.Text = recording ? "停止 (0:00)" : "録画";
+        RecordDot.Fill = recording
+            ? (System.Windows.Media.Brush)FindResource("TextBrush")
+            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xDC, 0x26, 0x26));
+        RecordDot.Width = recording ? 9 : 10;
+        RecordDot.Height = recording ? 9 : 10;
+        RecordDot.RadiusX = recording ? 1 : 5;
+        RecordDot.RadiusY = recording ? 1 : 5;
+        RecordButton.ToolTip = recording
+            ? $"録画を停止 ({_controller.Settings.Recording.Hotkey})"
+            : RecordTooltip;
+    }
+
     private void Copy_Click(object sender, RoutedEventArgs e) => CopyCurrent();
 
     private void CopyCurrent()
     {
         if (ActiveList.SelectedItems.Count != 1 || Current is not { } current) return;
+        if (current.IsVideo)
+        {
+            ShowToast(ClipboardHelper.TrySetFile(current.Item.FullPath)
+                ? "ファイルとしてコピーしました"
+                : "クリップボードが使用中でした。もう一度お試しください");
+            return;
+        }
         BitmapSource image;
         try
         {

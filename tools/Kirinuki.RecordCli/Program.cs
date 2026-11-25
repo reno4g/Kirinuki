@@ -14,6 +14,49 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length > 1 && args[0] == "keyframes")
+        {
+            KeyFrameReport.Run(Path.GetFullPath(args[1]), anyStream: false);
+            KeyFrameReport.Run(Path.GetFullPath(args[1]), anyStream: true);
+            return;
+        }
+
+        if (args.Length > 2 && args[0] == "seektest")
+        {
+            SeekTest.Run(Path.GetFullPath(args[1]), double.Parse(args[2]));
+            return;
+        }
+
+        if (args.Length > 3 && args[0] == "trim")
+        {
+            var source = Path.GetFullPath(args[1]);
+            var destination = Path.ChangeExtension(source, ".trim.mp4");
+            var keepAudio = args.Length < 5 || args[4] != "mute";
+            var result = Mp4Trimmer.Trim(source, destination,
+                TimeSpan.FromSeconds(double.Parse(args[2])), TimeSpan.FromSeconds(double.Parse(args[3])), keepAudio);
+            Console.WriteLine($"trimmed start={result.ActualStart.TotalSeconds:0.00}s duration={result.Duration.TotalSeconds:0.00}s");
+            if (Mp4Probe.TryRead(destination) is { } info)
+            {
+                Console.WriteLine($"probe {info.Width}x{info.Height} {info.Duration.TotalSeconds:0.0}s audio={info.HasAudio} " +
+                                  $"size={new FileInfo(destination).Length / 1024.0 / 1024:0.00}MB");
+            }
+            return;
+        }
+
+        if (args.Length > 1 && args[0] == "thumb")
+        {
+            var source = Path.GetFullPath(args[1]);
+            var thumb = Kirinuki.Recording.Mp4Thumbnail.TryExtract(source);
+            Console.WriteLine(thumb is null ? "thumbnail FAILED" : $"thumbnail {thumb.PixelWidth}x{thumb.PixelHeight}");
+            if (thumb is not null)
+            {
+                var png = Path.ChangeExtension(source, ".thumb.png");
+                Kirinuki.Core.Library.CaptureStore.WritePng(thumb, png);
+                Console.WriteLine($"wrote {png} ({new FileInfo(png).Length / 1024}KB)");
+            }
+            return;
+        }
+
         if (args.Length > 1 && args[0] == "analyze")
         {
             AudioAnalyzer.Report(Path.GetFullPath(args[1]));
@@ -30,7 +73,7 @@ internal static partial class Program
         var watch = Stopwatch.StartNew();
         using var recorder = new MonitorRecorder(monitor, path, new RecordingOptions(quality, Fps: 30, CaptureAudio: true));
         Console.WriteLine($"format={recorder.Format.Width}x{recorder.Format.Height} @{recorder.Format.Fps} " +
-                          $"{recorder.Format.BitrateBps / 1_000_000.0:0.0}Mbps audio={recorder.HasAudio} setup={watch.ElapsedMilliseconds}ms");
+                          $"{recorder.Format.BitrateBps / 1_000_000.0:0.0}Mbps audio={recorder.HasAudio} codecApi={recorder.HasCodecApi} setup={watch.ElapsedMilliseconds}ms");
         var arrivals = 0;
         recorder.FrameArrived += () => Interlocked.Increment(ref arrivals);
         recorder.Start();

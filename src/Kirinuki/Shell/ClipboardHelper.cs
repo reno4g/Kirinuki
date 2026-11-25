@@ -20,6 +20,24 @@ internal static class ClipboardHelper
         encoder.Save(png);
         data.SetData("PNG", png, autoConvert: false);
 
+        return TrySet(data, "image");
+    }
+
+    /// <summary>
+    /// Puts the file itself on the clipboard, which is how a video reaches Explorer, a chat
+    /// window or a mail client (an MP4 has no "paste the video" clipboard form).
+    /// </summary>
+    public static bool TrySetFile(string path)
+    {
+        var data = new DataObject();
+        var files = new System.Collections.Specialized.StringCollection { path };
+        data.SetFileDropList(files);
+        data.SetText(path);
+        return TrySet(data, "file");
+    }
+
+    private static bool TrySet(DataObject data, string what)
+    {
         for (var attempt = 0; attempt < 6; attempt++)
         {
             try
@@ -32,7 +50,7 @@ internal static class ClipboardHelper
                 Thread.Sleep(60);
             }
         }
-        Log.Warn("clipboard stayed locked; image not copied");
+        Log.Warn($"clipboard stayed locked; {what} not copied");
         return false;
     }
 }

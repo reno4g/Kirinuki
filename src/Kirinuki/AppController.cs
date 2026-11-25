@@ -13,8 +13,12 @@ internal sealed class AppController
 {
     private readonly App _app;
     private readonly SettingsStore _settingsStore = new(SettingsStore.DefaultPath);
+    private const int CaptureHotkeyId = 0x4B31;
+    private const int RecordHotkeyId = 0x4B32;
+
     private TrayIcon? _tray;
     private GlobalHotkey? _hotkey;
+    private GlobalHotkey? _recordHotkey;
     private MainWindow? _main;
     private bool _capturing;
 
@@ -22,21 +26,35 @@ internal sealed class AppController
 
     public AppSettings Settings { get; private set; } = new();
     public CaptureStore Store { get; private set; } = null!;
+    public RecordingController Recording { get; private set; } = null!;
 
     public void Start()
     {
         Settings = _settingsStore.Load();
         Store = CreateStore(Settings.WorkFolder);
 
+        Recording = new RecordingController(() => Store, () => Settings.Recording);
+        Recording.StateChanged += (_, _) => _tray?.SetRecording(Recording.IsRecording);
+        Recording.Elapsed += (_, elapsed) => _tray?.SetRecordingTime(elapsed);
+        Recording.Failed += (_, failure) => NotifyError(failure.Title, failure.Message);
+        Recording.Finished += (_, item) =>
+        {
+            ShowMainWindow();
+            _main!.ShowCaptured(item);
+        };
+
         _tray = new TrayIcon();
         _tray.CaptureRequested += (_, _) => _ = CaptureAsync();
+        _tray.RecordRequested += (_, _) => Recording.Toggle();
         _tray.OpenRequested += (_, _) => ShowMainWindow();
         _tray.OpenFolderRequested += (_, _) => OpenWorkFolder();
         _tray.SettingsRequested += (_, _) => ShowSettings();
         _tray.ExitRequested += (_, _) => Exit();
 
-        _hotkey = new GlobalHotkey();
+        _hotkey = new GlobalHotkey(CaptureHotkeyId);
         _hotkey.Pressed += (_, _) => _ = CaptureAsync();
+        _recordHotkey = new GlobalHotkey(RecordHotkeyId);
+        _recordHotkey.Pressed += (_, _) => Recording.Toggle();
         RegisterHotkey();
 
         ShowMainWindow();
@@ -98,6 +116,7 @@ internal sealed class AppController
         var window = new SettingsWindow(Settings) { Owner = _main is { IsVisible: true } ? _main : null };
         // Let the hotkey box receive the current combination instead of triggering a capture.
         _hotkey?.Unregister();
+        _recordHotkey?.Unregister();
         var accepted = window.ShowDialog() == true;
         if (accepted) ApplySettings(window.Result);
         RegisterHotkey();
@@ -135,16 +154,20 @@ internal sealed class AppController
 
     private void RegisterHotkey()
     {
-        if (_hotkey is null || _tray is null) return;
-        if (_hotkey.Register(Settings.Hotkey))
-        {
-            _tray.SetHotkeyLabel(Settings.Hotkey.ToString());
-            return;
-        }
-        _tray.SetHotkeyLabel(null);
-        Log.Warn($"hotkey {Settings.Hotkey} unavailable");
+        if (_hotkey is null || _recordHotkey is null || _tray is null) return;
+        var captureOk = _hotkey.Register(Settings.Hotkey);
+        var recordOk = _recordHotkey.Register(Settings.Recording.Hotkey);
+        _tray.SetHotkeyLabels(captureOk ? Settings.Hotkey.ToString() : null,
+                              recordOk ? Settings.Recording.Hotkey.ToString() : null);
+
+        var taken = new List<string>();
+        if (!captureOk) taken.Add($"撮影 ({Settings.Hotkey})");
+        if (!recordOk) taken.Add($"録画 ({Settings.Recording.Hotkey})");
+        if (taken.Count == 0) return;
+
+        Log.Warn($"hotkeys unavailable: {string.Join(", ", taken)}");
         NotifyError("ホットキーを登録できませんでした",
-            $"{Settings.Hotkey} は他のアプリが使用中です。設定で別のキーを選んでください。トレイのメニューからは撮影できます。");
+            $"{string.Join("と", taken)} は他のアプリが使用中です。設定で別のキーを選んでください。トレイのメニューからは操作できます。");
     }
 
     public void OpenWorkFolder()
@@ -164,7 +187,11 @@ internal sealed class AppController
 
     public void Exit()
     {
+        // Stop first so a recording in progress is finalized into a playable file.
+        Recording?.Stop();
+        Recording?.Dispose();
         _hotkey?.Dispose();
+        _recordHotkey?.Dispose();
         _tray?.Dispose();
         _app.Shutdown();
     }

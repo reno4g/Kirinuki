@@ -6,15 +6,19 @@ public sealed record CaptureItem(string FullPath, DateTime CreatedAt)
 {
     public string Name => Path.GetFileNameWithoutExtension(FullPath);
     public string FileName => Path.GetFileName(FullPath);
+    public bool IsVideo => Path.GetExtension(FullPath).Equals(CaptureStore.VideoExtension, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
-/// The work folder is the whole library: every PNG in it is a capture.
-/// Edit sidecars live in a hidden ".kirinuki" subfolder next to them.
+/// The work folder is the whole library: every PNG (still) and MP4 (recording) in it is a
+/// capture. Sidecars — the pre-edit original, the edit document, video thumbnails — live in
+/// a hidden ".kirinuki" subfolder next to them.
 /// </summary>
 public sealed class CaptureStore
 {
     public const string SidecarFolderName = ".kirinuki";
+    public const string ImageExtension = ".png";
+    public const string VideoExtension = ".mp4";
 
     private readonly Func<DateTime> _clock;
     private readonly Action<string> _deleteFile;
@@ -33,6 +37,22 @@ public sealed class CaptureStore
     public string OriginalPath(CaptureItem item) => Path.Combine(SidecarFolder, item.Name + ".original.png");
 
     public string EditPath(CaptureItem item) => Path.Combine(SidecarFolder, item.Name + ".edit.json");
+
+    public string ThumbnailPath(CaptureItem item) => Path.Combine(SidecarFolder, item.Name + ".thumb.png");
+
+    /// <summary>Path for a new recording, reserved before the encoder starts writing.</summary>
+    public string NewVideoPath()
+    {
+        EnsureFolder();
+        return UniquePath(Folder, _clock().ToString("yyyy-MM-dd_HHmmss"), VideoExtension);
+    }
+
+    /// <summary>Path for the trimmed copy of a video; the original is left alone.</summary>
+    public string TrimmedVideoPath(CaptureItem item)
+    {
+        EnsureFolder();
+        return UniquePath(Folder, item.Name + "_trim", VideoExtension);
+    }
 
     public void EnsureFolder()
     {
@@ -54,7 +74,9 @@ public sealed class CaptureStore
     {
         if (!Directory.Exists(Folder)) return [];
         return new DirectoryInfo(Folder)
-            .EnumerateFiles("*.png")
+            .EnumerateFiles()
+            .Where(f => f.Extension.Equals(ImageExtension, StringComparison.OrdinalIgnoreCase) ||
+                        f.Extension.Equals(VideoExtension, StringComparison.OrdinalIgnoreCase))
             .Select(f => new CaptureItem(f.FullName, f.CreationTime))
             .OrderByDescending(i => i.CreatedAt)
             .ThenByDescending(i => i.FileName, StringComparer.OrdinalIgnoreCase)
@@ -63,20 +85,20 @@ public sealed class CaptureStore
 
     public void Delete(CaptureItem item)
     {
-        foreach (var path in new[] { item.FullPath, OriginalPath(item), EditPath(item) })
+        foreach (var path in new[] { item.FullPath, OriginalPath(item), EditPath(item), ThumbnailPath(item) })
         {
             if (File.Exists(path)) _deleteFile(path);
         }
     }
 
-    /// <summary>Copies the finished PNGs to <paramref name="destination"/>; name clashes get a numeric suffix.</summary>
+    /// <summary>Copies the finished files to <paramref name="destination"/>; name clashes get a numeric suffix.</summary>
     public IReadOnlyList<string> Export(IEnumerable<CaptureItem> items, string destination)
     {
         Directory.CreateDirectory(destination);
         var written = new List<string>();
         foreach (var item in items)
         {
-            var target = UniquePath(destination, item.Name, ".png");
+            var target = UniquePath(destination, item.Name, Path.GetExtension(item.FullPath));
             File.Copy(item.FullPath, target);
             written.Add(target);
         }

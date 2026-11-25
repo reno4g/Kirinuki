@@ -7,14 +7,15 @@ namespace Kirinuki.Shell;
 /// <summary>System-wide hotkey via RegisterHotKey on a message-only window.</summary>
 internal sealed class GlobalHotkey : IDisposable
 {
-    private const int HotkeyId = 0x4B31;
+    private readonly int _id;
     private static readonly IntPtr HwndMessage = new(-3);
 
     private readonly HwndSource _source;
     private bool _registered;
 
-    public GlobalHotkey()
+    public GlobalHotkey(int id)
     {
+        _id = id;
         _source = new HwndSource(new HwndSourceParameters("KirinukiHotkey") { ParentWindow = HwndMessage, WindowStyle = 0 });
         _source.AddHook(WndProc);
     }
@@ -28,20 +29,20 @@ internal sealed class GlobalHotkey : IDisposable
         // ModifierKeys values match the MOD_* flags (Alt=1, Control=2, Shift=4, Windows=8).
         var modifiers = (uint)hotkey.Modifiers | Native.MOD_NOREPEAT;
         var vk = (uint)KeyInterop.VirtualKeyFromKey(hotkey.Key);
-        _registered = Native.RegisterHotKey(_source.Handle, HotkeyId, modifiers, vk);
+        _registered = Native.RegisterHotKey(_source.Handle, _id, modifiers, vk);
         return _registered;
     }
 
     public void Unregister()
     {
         if (!_registered) return;
-        Native.UnregisterHotKey(_source.Handle, HotkeyId);
+        Native.UnregisterHotKey(_source.Handle, _id);
         _registered = false;
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == HotkeyId)
+        if (msg == Native.WM_HOTKEY && wParam.ToInt32() == _id)
         {
             handled = true;
             Pressed?.Invoke(this, EventArgs.Empty);

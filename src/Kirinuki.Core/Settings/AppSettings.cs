@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows.Input;
+using Kirinuki.Core.Recording;
 
 namespace Kirinuki.Core.Settings;
 
@@ -13,8 +14,36 @@ public sealed class AppSettings
     /// <summary>Last history layout the user chose in the main window.</summary>
     public HistoryView View { get; set; } = HistoryView.List;
 
+    public RecordingSettings Recording { get; set; } = new();
+
     public static string DefaultWorkFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Kirinuki");
+}
+
+public sealed class RecordingSettings
+{
+    public HotkeySetting Hotkey { get; set; } = DefaultHotkey;
+
+    /// <summary>Device name of the monitor to record, or null for the primary one.</summary>
+    public string? MonitorDeviceName { get; set; }
+
+    public VideoQuality Quality { get; set; } = VideoQuality.Standard;
+
+    public int Fps { get; set; } = 30;
+
+    public bool CaptureAudio { get; set; } = true;
+
+    public static HotkeySetting DefaultHotkey { get; } = new(ModifierKeys.Control | ModifierKeys.Shift, Key.D3);
+
+    /// <summary>Keeps values written by other versions inside the supported range.</summary>
+    public RecordingSettings Normalized() => new()
+    {
+        Hotkey = Hotkey ?? DefaultHotkey,
+        MonitorDeviceName = string.IsNullOrWhiteSpace(MonitorDeviceName) ? null : MonitorDeviceName,
+        Quality = Enum.IsDefined(Quality) ? Quality : VideoQuality.Standard,
+        Fps = Fps is 30 or 60 ? Fps : 30,
+        CaptureAudio = CaptureAudio,
+    };
 }
 
 public enum HistoryView { List, Grid }
@@ -66,6 +95,7 @@ public sealed class SettingsStore
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_path), JsonOptions) ?? new AppSettings();
             if (string.IsNullOrWhiteSpace(settings.WorkFolder)) settings.WorkFolder = AppSettings.DefaultWorkFolder;
             settings.Hotkey ??= HotkeySetting.Default;
+            settings.Recording = (settings.Recording ?? new RecordingSettings()).Normalized();
             return settings;
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
