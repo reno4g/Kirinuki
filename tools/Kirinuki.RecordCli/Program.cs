@@ -14,6 +14,12 @@ internal static partial class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args.Length > 1 && args[0] == "analyze")
+        {
+            AudioAnalyzer.Report(Path.GetFullPath(args[1]));
+            return;
+        }
+
         var path = Path.GetFullPath(args.Length > 0 ? args[0] : "record-test.mp4");
         var seconds = args.Length > 1 ? double.Parse(args[1]) : 5;
         var quality = args.Length > 2 ? Enum.Parse<VideoQuality>(args[2], true) : VideoQuality.Standard;
@@ -22,9 +28,9 @@ internal static partial class Program
         Console.WriteLine($"monitor=0x{monitor:X} out={path} seconds={seconds} quality={quality}");
 
         var watch = Stopwatch.StartNew();
-        using var recorder = new MonitorRecorder(monitor, path, quality, fps: 30);
+        using var recorder = new MonitorRecorder(monitor, path, new RecordingOptions(quality, Fps: 30, CaptureAudio: true));
         Console.WriteLine($"format={recorder.Format.Width}x{recorder.Format.Height} @{recorder.Format.Fps} " +
-                          $"{recorder.Format.BitrateBps / 1_000_000.0:0.0}Mbps setup={watch.ElapsedMilliseconds}ms");
+                          $"{recorder.Format.BitrateBps / 1_000_000.0:0.0}Mbps audio={recorder.HasAudio} setup={watch.ElapsedMilliseconds}ms");
         var arrivals = 0;
         recorder.FrameArrived += () => Interlocked.Increment(ref arrivals);
         recorder.Start();

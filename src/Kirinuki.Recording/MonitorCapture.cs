@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Windows.Graphics.Capture;
@@ -61,7 +62,13 @@ public sealed class MonitorCapture : IDisposable
     public int Width { get; }
     public int Height { get; }
 
-    public void Start() => _session.StartCapture();
+    public void Start()
+    {
+        // Frame timestamps are QPC-based, so the timeline can start at the moment of the
+        // call rather than at the first frame — which may be seconds away on a still screen.
+        lock (_gate) _start = TimeSpan.FromSeconds((double)Stopwatch.GetTimestamp() / Stopwatch.Frequency);
+        _session.StartCapture();
+    }
 
     private void OnFrameArrived(Direct3D11CaptureFramePool pool, object? args)
     {
@@ -72,6 +79,7 @@ public sealed class MonitorCapture : IDisposable
             if (_stopped) return;
             _start ??= frame.SystemRelativeTime;
             var timestamp = frame.SystemRelativeTime - _start.Value;
+            if (timestamp < TimeSpan.Zero) timestamp = TimeSpan.Zero;
 
             using var source = Interop.GetTexture(frame.Surface);
             var description = source.Description;
