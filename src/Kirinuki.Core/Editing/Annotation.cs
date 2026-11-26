@@ -5,6 +5,9 @@ namespace Kirinuki.Core.Editing;
 
 public enum AnnotationKind { Arrow, Rectangle, Line, Text, Mosaic, Blur }
 
+/// <summary>The outline a mosaic or blur follows.</summary>
+public enum EffectShape { Rectangle, Ellipse, Freehand }
+
 /// <summary>
 /// One drawn item. Every kind is defined by two points in original-image pixel space
 /// (text uses only the first as its top-left anchor), which keeps moving, handles and
@@ -22,10 +25,24 @@ public sealed class Annotation
     public int TextSizeLevel { get; set; } = 1;
     public string Text { get; set; } = "";
 
+    /// <summary>Mosaic and blur only: the outline the effect is cut to.</summary>
+    public EffectShape Shape { get; set; } = EffectShape.Rectangle;
+
+    /// <summary>Mosaic and blur only: turn, in degrees clockwise around the middle.</summary>
+    public double Angle { get; set; }
+
+    /// <summary>
+    /// A traced outline, as x and y pairs between 0 and 1 inside <see cref="Span"/>.
+    /// Keeping it relative means moving and resizing work the same as for the other shapes.
+    /// </summary>
+    public List<double> Path { get; set; } = [];
+
     [JsonIgnore]
     public bool IsLineLike => Kind is AnnotationKind.Arrow or AnnotationKind.Line;
     [JsonIgnore]
     public bool IsEffect => Kind is AnnotationKind.Mosaic or AnnotationKind.Blur;
+    [JsonIgnore]
+    public bool IsTurned => IsEffect && Math.Abs(Angle) > 0.01;
 
     [JsonIgnore]
     public Point P1 => new(X1, Y1);
@@ -36,7 +53,12 @@ public sealed class Annotation
     [JsonIgnore]
     public Rect Span => new(P1, P2);
 
-    public Annotation Clone() => (Annotation)MemberwiseClone();
+    public Annotation Clone()
+    {
+        var copy = (Annotation)MemberwiseClone();
+        copy.Path = [.. Path];
+        return copy;
+    }
 
     public void Offset(double dx, double dy)
     {

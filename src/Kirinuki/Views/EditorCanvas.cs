@@ -18,12 +18,16 @@ internal sealed class EditorCanvas : Canvas
     private const double HandleDip = 10;
     private const double HitToleranceDip = 6;
     private const double MinDrawSize = 3;
+    private const double TurnHandleDip = 26;
+
+    /// <summary>Traced outlines keep a point every so often rather than every mouse move.</summary>
+    private const double TraceStepDip = 3;
 
     private static readonly Brush HandleFill = Frozen(new SolidColorBrush(Colors.White));
     private static readonly Brush AccentBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)));
     private static readonly Brush DimBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)));
 
-    private enum DragMode { None, Draw, Move, Handle, CropNew, CropMove, CropHandle }
+    private enum DragMode { None, Draw, Trace, Turn, Move, Handle, CropNew, CropMove, CropHandle }
 
     private BitmapSource? _original;
     private EditSession? _session;
@@ -33,6 +37,7 @@ internal sealed class EditorCanvas : Canvas
     private DragMode _drag;
     private Point _last;
     private Handle _handle;
+    private List<Point>? _trace;
 
     // Crop draft reuses Annotation so move/handle logic is shared with rectangles.
     private Annotation? _cropDraft;
@@ -56,6 +61,9 @@ internal sealed class EditorCanvas : Canvas
     public BitmapSource? Original => _original;
 
     public string CurrentColor { get; set; } = AnnotationStyle.Colors[0];
+
+    /// <summary>The outline new mosaic and blur areas are cut to.</summary>
+    public EffectShape CurrentShape { get; set; } = EffectShape.Rectangle;
     public int StrokeLevel { get; set; } = 1;
     public int TextSizeLevel { get; set; } = 1;
 
@@ -134,6 +142,14 @@ internal sealed class EditorCanvas : Canvas
         // A text being typed picks up the current style when it is committed (inside the undo step).
         if (_textBox is not null) _textBox.Foreground = AnnotationPainter.BrushFor(color);
         if (_selected is { IsEffect: false } target) _session?.Apply(_ => target.Color = color);
+    }
+
+    /// <summary>Picks the outline for new areas, and reshapes the selected one.</summary>
+    public void SetShape(EffectShape shape)
+    {
+        CurrentShape = shape;
+        // The traced outline is kept, so switching away and back brings it back.
+        if (_selected is { IsEffect: true } target && target.Shape != shape) _session?.Apply(_ => target.Shape = shape);
     }
 
     public void SetStrokeLevel(int level)
@@ -231,9 +247,18 @@ internal sealed class EditorCanvas : Canvas
         }
         else if (_selected is not null && _session.Document.Annotations.Contains(_selected))
         {
-            var bounds = AnnotationGeometry.Bounds(_selected);
-            bounds.Inflate(4 * unit, 4 * unit);
-            dc.DrawRectangle(null, new Pen(AccentBrush, 1.5 * unit) { DashStyle = new DashStyle([4, 3], 0) }, bounds);
+            var pen = new Pen(AccentBrush, 1.5 * unit) { DashStyle = new DashStyle([4, 3], 0) };
+            if (_selected.IsEffect && (_selected.Shape != EffectShape.Rectangle || _selected.IsTurned))
+            {
+                // Outline the shape itself, so a turned or traced area is obvious.
+                dc.DrawGeometry(null, pen, EffectGeometry.Build(_selected));
+            }
+            else
+            {
+                var bounds = AnnotationGeometry.Bounds(_selected);
+                bounds.Inflate(4 * unit, 4 * unit);
+                dc.DrawRectangle(null, pen, bounds);
+            }
             DrawHandles(dc, _selected, unit);
         }
         dc.Pop();
@@ -248,6 +273,12 @@ internal sealed class EditorCanvas : Canvas
             var p = AnnotationGeometry.Position(a, handle);
             dc.DrawRectangle(HandleFill, pen, new Rect(p.X - half, p.Y - half, half * 2, half * 2));
         }
+
+        if (AnnotationGeometry.TurnHandle(a, TurnHandleDip * unit) is not { } turn) return;
+        var top = AnnotationGeometry.Position(a, new Handle(true, true));
+        var other = AnnotationGeometry.Position(a, new Handle(false, true));
+        dc.DrawLine(pen, new Point((top.X + other.X) / 2, (top.Y + other.Y) / 2), turn);
+        dc.DrawEllipse(HandleFill, pen, turn, half, half);
     }
 
     // ---- mouse ----------------------------------------------------------------------
@@ -266,6 +297,10 @@ internal sealed class EditorCanvas : Canvas
         }
         return null;
     }
+
+    private bool HitTurnHandle(Annotation a, Point p) =>
+        AnnotationGeometry.TurnHandle(a, TurnHandleDip / ViewScale) is { } turn &&
+        (turn - p).Length <= HandleDip / ViewScale;
 
     private Annotation? HitAnnotation(Point p) =>
         _session is null ? null : AnnotationGeometry.HitTestTopmost(_session.Document.Annotations, p, HitToleranceDip / ViewScale);
@@ -287,6 +322,11 @@ internal sealed class EditorCanvas : Canvas
                 if (e.ClickCount == 2 && HitAnnotation(p) is { Kind: AnnotationKind.Text } text)
                 {
                     BeginTextEdit(text, p);
+                    return;
+                }
+                if (_selected is not null && HitTurnHandle(_selected, p))
+                {
+                    StartDrag(DragMode.Turn);
                     return;
                 }
                 if (_selected is not null && HitHandle(_selected, p) is { } handle)
@@ -341,10 +381,19 @@ internal sealed class EditorCanvas : Canvas
                     Color = CurrentColor,
                     StrokeLevel = StrokeLevel,
                 };
+                if (annotation.IsEffect) annotation.Shape = CurrentShape;
                 _session.BeginChange();
                 _session.Document.Annotations.Add(annotation);
                 _selected = annotation;
-                _drag = DragMode.Draw;
+                if (annotation is { IsEffect: true, Shape: EffectShape.Freehand })
+                {
+                    _trace = [p];
+                    _drag = DragMode.Trace;
+                }
+                else
+                {
+                    _drag = DragMode.Draw;
+                }
                 CaptureMouse();
                 InvalidateVisual();
                 return;
@@ -375,6 +424,18 @@ internal sealed class EditorCanvas : Canvas
                 var end = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? Constrain(_selected, p) : p;
                 _selected.X2 = end.X;
                 _selected.Y2 = end.Y;
+                break;
+            case DragMode.Trace when _selected is not null && _trace is not null:
+                if ((p - _trace[^1]).Length >= TraceStepDip / ViewScale)
+                {
+                    _trace.Add(p);
+                    EffectGeometry.SetTraced(_selected, _trace);
+                }
+                break;
+            case DragMode.Turn when _selected is not null:
+                var angle = AnnotationGeometry.AngleTowards(_selected, p);
+                // Shift steps in sixteenths of a turn, for level or neatly slanted areas.
+                _selected.Angle = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? Math.Round(angle / 22.5) * 22.5 : angle;
                 break;
             case DragMode.Move when _selected is not null:
                 _selected.Offset(delta.X, delta.Y);
@@ -436,8 +497,25 @@ internal sealed class EditorCanvas : Canvas
                     SelectionChanged?.Invoke(this, EventArgs.Empty);
                 }
                 break;
+            case DragMode.Trace when _selected is not null:
+                var traced = _trace;
+                _trace = null;
+                // Fewer than three points is a tap, not an outline.
+                if (traced is null || traced.Count < 3 || AnnotationGeometry.Bounds(_selected) is { } b &&
+                    (b.Width < MinDrawSize || b.Height < MinDrawSize))
+                {
+                    _session.CancelChange();
+                    Selected = null;
+                }
+                else
+                {
+                    _session.CommitChange();
+                    SelectionChanged?.Invoke(this, EventArgs.Empty);
+                }
+                break;
             case DragMode.Move:
             case DragMode.Handle:
+            case DragMode.Turn:
                 _session.CommitChange();
                 break;
             case DragMode.CropNew when _cropDraft is not null && _original is not null:
@@ -457,7 +535,8 @@ internal sealed class EditorCanvas : Canvas
     {
         if (_tool == EditorTool.Select)
         {
-            Cursor = _selected is not null && HitHandle(_selected, p) is not null ? Cursors.SizeNWSE
+            Cursor = _selected is not null && HitTurnHandle(_selected, p) ? Cursors.Hand
+                : _selected is not null && HitHandle(_selected, p) is not null ? Cursors.SizeNWSE
                 : HitAnnotation(p) is not null ? Cursors.SizeAll
                 : Cursors.Arrow;
         }

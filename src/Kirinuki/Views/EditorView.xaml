@@ -38,6 +38,13 @@
                         <RadioButton x:Name="Stroke2" Style="{StaticResource ToolToggle}" GroupName="Stroke" Tag="2" Content="太" Checked="Stroke_Checked" />
                     </StackPanel>
                     <Rectangle Style="{StaticResource Separator}" />
+                    <StackPanel x:Name="ShapePanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2">
+                        <TextBlock Text="かたち" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <RadioButton x:Name="Shape0" Style="{StaticResource ToolToggle}" GroupName="Shape" Tag="Rectangle" Content="四角" AutomationProperties.Name="かたち四角" Checked="Shape_Checked" ToolTip="四角で隠す（選択して上のハンドルで斜めにできます）" />
+                        <RadioButton x:Name="Shape1" Style="{StaticResource ToolToggle}" GroupName="Shape" Tag="Ellipse" Content="まる" AutomationProperties.Name="かたちまる" Checked="Shape_Checked" ToolTip="まるで隠す" />
+                        <RadioButton x:Name="Shape2" Style="{StaticResource ToolToggle}" GroupName="Shape" Tag="Freehand" Content="囲む" AutomationProperties.Name="かたち囲む" Checked="Shape_Checked" ToolTip="なぞって囲んだ形で隠す" />
+                    </StackPanel>
+                    <Rectangle Style="{StaticResource Separator}" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2">
                         <TextBlock Text="文字" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
                         <RadioButton x:Name="Size0" Style="{StaticResource ToolToggle}" GroupName="TextSize" Tag="0" Content="小" Checked="Size_Checked" />

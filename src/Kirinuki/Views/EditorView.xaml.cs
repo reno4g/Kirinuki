@@ -58,6 +58,7 @@ internal partial class EditorView : UserControl
         SelectColor(Canvas.CurrentColor);
         SelectStroke(Canvas.StrokeLevel);
         SelectTextSize(Canvas.TextSizeLevel);
+        SelectShape(Canvas.CurrentShape);
         UpdateUndoButtons();
         Focus();
     }
@@ -117,13 +118,24 @@ internal partial class EditorView : UserControl
             if ((string)button.Tag == tool.ToString()) button.IsChecked = true;
         }
         Canvas.Tool = tool;
+        SetHint(tool);
+    }
+
+    /// <summary>The line at the bottom; it depends on the tool and on the chosen shape.</summary>
+    private void SetHint(EditorTool tool)
+    {
         HintText.Text = tool switch
         {
             EditorTool.Select => "クリックで選択 ・ ドラッグで移動 ・ 角をドラッグで変形 ・ Delete で削除 ・ テキストはダブルクリックで編集",
             EditorTool.Arrow or EditorTool.Line => "ドラッグで描画（Shift で 45° 単位）",
             EditorTool.Rectangle => "ドラッグで描画（Shift で正方形）",
             EditorTool.Text => "クリックした位置に入力 ・ Enter で確定 ・ Shift+Enter で改行",
-            EditorTool.Mosaic or EditorTool.Blur => "隠したい範囲をドラッグ",
+            EditorTool.Mosaic or EditorTool.Blur => Canvas.CurrentShape switch
+            {
+                EffectShape.Freehand => "隠したいものをなぞって囲む",
+                EffectShape.Ellipse => "隠したい範囲をドラッグ（まる）",
+                _ => "隠したい範囲をドラッグ ・ 選んでから上のハンドルで斜めにできます",
+            },
             EditorTool.Crop => "残す範囲をドラッグ ・ Enter で確定 ・ Esc で取り消し",
             _ => "",
         } + "　｜　" + CommonHint;
@@ -150,6 +162,13 @@ internal partial class EditorView : UserControl
         Canvas.SetStrokeLevel(int.Parse(tag));
     }
 
+    private void Shape_Checked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string tag } || !Enum.TryParse<EffectShape>(tag, out var shape)) return;
+        if (!_syncingToolbar) Canvas.SetShape(shape);
+        SetHint(Canvas.Tool);
+    }
+
     private void Size_Checked(object sender, RoutedEventArgs e)
     {
         if (_syncingToolbar || sender is not RadioButton { Tag: string tag }) return;
@@ -167,6 +186,11 @@ internal partial class EditorView : UserControl
             {
                 Canvas.CurrentColor = selected.Color;
                 SelectColor(selected.Color);
+            }
+            else
+            {
+                Canvas.CurrentShape = selected.Shape;
+                SelectShape(selected.Shape);
             }
             if (selected.Kind == AnnotationKind.Text)
             {
@@ -192,6 +216,8 @@ internal partial class EditorView : UserControl
             swatch.IsChecked = string.Equals((string)swatch.DataContext, color, StringComparison.OrdinalIgnoreCase);
         }
     }
+
+    private void SelectShape(EffectShape shape) => ((ToggleButton)FindName($"Shape{(int)shape}")).IsChecked = true;
 
     private void SelectStroke(int level) => ((ToggleButton)FindName($"Stroke{level}")).IsChecked = true;
 

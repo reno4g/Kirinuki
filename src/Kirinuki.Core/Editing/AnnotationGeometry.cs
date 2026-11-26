@@ -15,8 +15,9 @@ public static class AnnotationGeometry
             var text = AnnotationPainter.CreateText(string.IsNullOrEmpty(a.Text) ? WithText(a, " ") : a);
             return new Rect(a.X1, a.Y1, Math.Max(text.WidthIncludingTrailingWhitespace, 1), text.Height);
         }
+        if (a.IsEffect) return EffectGeometry.Bounds(a);
         var bounds = a.Span;
-        if (!a.IsEffect) bounds.Inflate(AnnotationStyle.StrokeWidth(a.StrokeLevel) / 2, AnnotationStyle.StrokeWidth(a.StrokeLevel) / 2);
+        bounds.Inflate(AnnotationStyle.StrokeWidth(a.StrokeLevel) / 2, AnnotationStyle.StrokeWidth(a.StrokeLevel) / 2);
         return bounds;
     }
 
@@ -34,6 +35,9 @@ public static class AnnotationGeometry
                 var inner = a.Span;
                 inner.Inflate(-reach, -reach);
                 return outer.Contains(p) && (inner.IsEmpty || !inner.Contains(p));
+            case AnnotationKind.Mosaic:
+            case AnnotationKind.Blur:
+                return EffectGeometry.Contains(a, p, tolerance);
             default:
                 var area = Bounds(a);
                 area.Inflate(tolerance, tolerance);
@@ -58,12 +62,58 @@ public static class AnnotationGeometry
         _ => [new(true, true), new(false, true), new(true, false), new(false, false)],
     };
 
-    public static Point Position(Annotation a, Handle h) => new(h.UsesX1 ? a.X1 : a.X2, h.UsesY1 ? a.Y1 : a.Y2);
+    /// <summary>Where the handle sits on screen; a turned shape carries its corners round with it.</summary>
+    public static Point Position(Annotation a, Handle h)
+    {
+        var corner = new Point(h.UsesX1 ? a.X1 : a.X2, h.UsesY1 ? a.Y1 : a.Y2);
+        return a.IsTurned ? EffectGeometry.Turn(corner, Middle(a), a.Angle) : corner;
+    }
 
     public static void MoveHandle(Annotation a, Handle h, Point to)
     {
-        if (h.UsesX1) a.X1 = to.X; else a.X2 = to.X;
-        if (h.UsesY1) a.Y1 = to.Y; else a.Y2 = to.Y;
+        if (!a.IsTurned)
+        {
+            if (h.UsesX1) a.X1 = to.X; else a.X2 = to.X;
+            if (h.UsesY1) a.Y1 = to.Y; else a.Y2 = to.Y;
+            return;
+        }
+
+        // On a turned shape the drag is in screen space: undo the turn to find the corner,
+        // then shift the whole shape so the opposite corner stays where it looked.
+        var opposite = new Handle(!h.UsesX1, !h.UsesY1);
+        var anchor = Position(a, opposite);
+        var local = EffectGeometry.Turn(to, Middle(a), -a.Angle);
+        if (h.UsesX1) a.X1 = local.X; else a.X2 = local.X;
+        if (h.UsesY1) a.Y1 = local.Y; else a.Y2 = local.Y;
+        var moved = Position(a, opposite);
+        a.Offset(anchor.X - moved.X, anchor.Y - moved.Y);
+    }
+
+    public static Point Middle(Annotation a)
+    {
+        var span = a.Span;
+        return new Point(span.X + span.Width / 2, span.Y + span.Height / 2);
+    }
+
+    /// <summary>
+    /// Where the turn handle sits, above the top edge of the shape, or null for the kinds
+    /// that cannot be turned.
+    /// </summary>
+    public static Point? TurnHandle(Annotation a, double distance)
+    {
+        if (!a.IsEffect) return null;
+        var span = a.Span;
+        if (span.Width <= 0 || span.Height <= 0) return null;
+        var above = new Point(span.X + span.Width / 2, span.Y - distance);
+        return a.IsTurned ? EffectGeometry.Turn(above, Middle(a), a.Angle) : above;
+    }
+
+    /// <summary>The angle that puts the turn handle under the given point.</summary>
+    public static double AngleTowards(Annotation a, Point point)
+    {
+        var middle = Middle(a);
+        var degrees = Math.Atan2(point.Y - middle.Y, point.X - middle.X) * 180 / Math.PI + 90;
+        return (degrees % 360 + 360) % 360;
     }
 
     public static double DistanceToSegment(Point p, Point a, Point b)

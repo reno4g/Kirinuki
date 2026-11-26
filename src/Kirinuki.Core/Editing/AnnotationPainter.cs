@@ -29,9 +29,7 @@ public static class AnnotationPainter
         {
             case AnnotationKind.Mosaic:
             case AnnotationKind.Blur:
-                var region = PixelRect.FromRect(a.Span, original.PixelWidth, original.PixelHeight);
-                if (region.IsEmpty) return;
-                dc.DrawImage(PixelEffects.Apply(original, a.Kind, region), new Rect(region.X, region.Y, region.Width, region.Height));
+                PaintEffect(dc, original, a);
                 break;
             case AnnotationKind.Rectangle:
                 dc.DrawRectangle(null, StrokePen(a), a.Span);
@@ -46,6 +44,37 @@ public static class AnnotationPainter
                 PaintText(dc, a);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Pixelates (or blurs) the box the shape sits in, then lets only the shape through.
+    /// A plain upright box is drawn straight out, which is both the common case and the
+    /// one where a brush would needlessly resample the pixels.
+    /// </summary>
+    private static void PaintEffect(DrawingContext dc, BitmapSource original, Annotation a)
+    {
+        var bounds = EffectGeometry.Bounds(a);
+        var region = PixelRect.FromRect(bounds, original.PixelWidth, original.PixelHeight);
+        if (region.IsEmpty) return;
+        var effect = PixelEffects.Apply(original, a.Kind, region);
+        var place = new Rect(region.X, region.Y, region.Width, region.Height);
+
+        if (a.Shape == EffectShape.Rectangle && !a.IsTurned)
+        {
+            dc.DrawImage(effect, place);
+            return;
+        }
+
+        var brush = new ImageBrush(effect)
+        {
+            Stretch = Stretch.Fill,
+            TileMode = TileMode.None,
+            Viewport = place,
+            ViewportUnits = BrushMappingMode.Absolute,
+        };
+        brush.Freeze();
+        // Filling the shape rather than clipping keeps its edge smooth.
+        dc.DrawGeometry(brush, null, EffectGeometry.Build(a));
     }
 
     public static Brush BrushFor(string color)
