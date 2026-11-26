@@ -19,7 +19,18 @@
                 </StackPanel>
 
                 <WrapPanel VerticalAlignment="Center">
-                    <ToggleButton x:Name="AudioToggle" Style="{StaticResource Btn}" IsChecked="True" Click="Audio_Click"
+                    <ToggleButton x:Name="MosaicToggle" Style="{StaticResource Btn}" Checked="MosaicMode_Changed" Unchecked="MosaicMode_Changed"
+                                  AutomationProperties.Name="モザイク" ToolTip="映像の上をドラッグして隠す範囲を決める (M)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE890;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       VerticalAlignment="Center" Margin="0,1,6,0" />
+                            <TextBlock x:Name="MosaicLabel" Text="モザイク" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <Button x:Name="ClearMosaicButton" Content="モザイクを消す" Click="ClearMosaic_Click" Visibility="Collapsed"
+                            ToolTip="置いたモザイクをすべて取り消す" />
+                    <Rectangle Style="{StaticResource Separator}" />
+                    <ToggleButton x:Name="AudioToggle" Style="{StaticResource Btn}" IsChecked="True" Checked="Audio_Changed" Unchecked="Audio_Changed"
                                   ToolTip="書き出す動画に音を含めるかどうか">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock x:Name="AudioIcon" Text="&#xE767;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
@@ -38,6 +49,11 @@
         <Grid Grid.Row="1" Background="{StaticResource StageBrush}" ClipToBounds="True">
             <MediaElement x:Name="Media" LoadedBehavior="Manual" UnloadedBehavior="Stop" Stretch="Uniform" Margin="24"
                           ScrubbingEnabled="True" MediaOpened="Media_Opened" MediaEnded="Media_Ended" MediaFailed="Media_Failed" />
+            <!-- Mosaic rectangles sit exactly on top of the picture; see MosaicLayer_* below. -->
+            <Canvas x:Name="MosaicLayer" Margin="24" Background="Transparent" IsHitTestVisible="False" ClipToBounds="True"
+                    SizeChanged="MosaicLayer_SizeChanged" Cursor="Cross"
+                    MouseLeftButtonDown="MosaicLayer_MouseDown" MouseMove="MosaicLayer_MouseMove"
+                    MouseLeftButtonUp="MosaicLayer_MouseUp" />
             <Button x:Name="BigPlayButton" Click="PlayPause_Click" Cursor="Hand" FocusVisualStyle="{x:Null}"
                     Width="72" Height="72" Background="#99000000" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Button.Template>
@@ -50,6 +66,17 @@
                     </ControlTemplate>
                 </Button.Template>
             </Button>
+
+            <!-- Shown while a mosaic save re-encodes the clip, which takes a while. -->
+            <Border x:Name="ProgressPanel" Visibility="Collapsed" Background="#CC18181B" CornerRadius="12" Padding="24,20"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="320">
+                <StackPanel>
+                    <TextBlock x:Name="ProgressText" Text="書き出し中…" Foreground="White" FontWeight="SemiBold" />
+                    <ProgressBar x:Name="ProgressBarControl" Height="6" Margin="0,10,0,0" Minimum="0" Maximum="100"
+                                 Background="#3F3F46" Foreground="{StaticResource AccentBrush}" BorderThickness="0" />
+                    <Button Content="中止" Click="CancelExport_Click" HorizontalAlignment="Right" Margin="0,12,0,0" />
+                </StackPanel>
+            </Border>
         </Grid>
 
         <!-- Range bar: the kept span is highlighted between two handles. -->
@@ -81,7 +108,7 @@
 
         <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,6">
             <TextBlock x:Name="HintText" Foreground="{StaticResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"
-                       Text="つまみをドラッグして残す範囲を選択　｜　Space 再生 ・ [ 開始 ・ ] 終了 ・ Ctrl+S 保存 ・ Esc 閉じる" />
+                       Text="つまみをドラッグして残す範囲を選択　｜　Space 再生 ・ [ 開始 ・ ] 終了 ・ M モザイク ・ Ctrl+S 保存 ・ Esc 閉じる" />
         </Border>
     </Grid>
 </UserControl>

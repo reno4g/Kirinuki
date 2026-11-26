@@ -17,13 +17,9 @@ internal static class SampleReport
         {
             var sample = reader.ReadSample(SourceReaderIndex.AnyStream, SourceReaderControlFlag.None,
                 out var index, out var flags, out var timestamp);
-            if (flags.HasFlag(SourceReaderFlag.EndOfStream)) finished.Add(index);
-            if (sample is null)
-            {
-                if (finished.Count >= 1 && flags.HasFlag(SourceReaderFlag.EndOfStream)) continue;
-                if (finished.Count > 0) break;
-                continue;
-            }
+            // A file with one stream keeps reporting the same end, so a repeat means done.
+            if (flags.HasFlag(SourceReaderFlag.EndOfStream) && !finished.Add(index)) break;
+            if (sample is null) continue;
             using (sample)
             {
                 var length = sample.TotalLength;

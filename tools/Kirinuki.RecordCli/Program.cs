@@ -57,6 +57,12 @@ internal static partial class Program
             return;
         }
 
+        if (args.Length > 5 && args[0] == "mosaic")
+        {
+            MosaicRun.Run(args);
+            return;
+        }
+
         if (args.Length > 2 && args[0] == "concat")
         {
             var log = new List<string>();
