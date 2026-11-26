@@ -1,6 +1,7 @@
 # Kirinuki
 
 画面の一部をサッと切り抜いて、クリップボード経由でどこにでも貼れる Windows 常駐アプリ。
+画面の録画（MP4）と、さかのぼって保存できる常時録画も入っています。
 
 ## 使い方
 
@@ -20,6 +21,25 @@ Edit モードの加工内容は作業フォルダ内の隠しフォルダ `.kir
 ウィンドウを閉じても最小化してもトレイに残ります（タスクバーからは消えます）。トレイアイコンをクリックすると戻ります。
 終了はトレイアイコンの右クリック →「終了」。
 
+## 画面の録画
+
+| 操作 | 方法 |
+|---|---|
+| 録画の開始 / 停止 | `Ctrl+Shift+3`（設定で変更可）/ トレイメニュー / ツールバーの「● 録画」 |
+| 常時録画のオン / オフ | ツールバーの「常時録画」/ トレイメニュー |
+| 直近ぶんを保存 | `Ctrl+Shift+4`（設定で変更可）/ ツールバーの「直近◯分を保存」/ トレイメニュー |
+| 動画の切り抜き | 動画を選んで「Edit」 |
+| 他アプリへ渡す | 右下の「ファイルをコピー」→ `Ctrl+V` |
+
+- 録画はモニター 1 枚ぶんを MP4（H.264）で保存し、PC で鳴っている音も一緒に入ります（設定でオフにできます）。
+  画質は 高画質 / 標準 / 半分に縮小 の 3 段階、30fps と 60fps。設定画面に容量の目安（◯MB/分）が出ます。
+- **常時録画**はオンのあいだ録り続け、設定した長さ（既定 5 分、最大 30 分）より古いぶんから順に消していきます。
+  「直近◯分を保存」で、今から遡ったぶんが 1 本の動画として作業フォルダに入ります（再エンコードしないので一瞬です）。
+  一時ファイルは既定で `%LocalAppData%\Kirinuki\replay`、設定で別のドライブにも変えられます。
+  空き容量が 5GB を下回ると、通知して自動で止まります。
+- 動画の Edit は**切り抜きと音のオン / オフだけ**です。元の動画は残り、`<名前>_trim.mp4` として保存されます。
+  圧縮したまま切り出すため、開始位置は最大 1 秒手前のキーフレームに寄ります（画面に表示されます）。
+
 ## ビルド
 
 必要なもの: .NET 9 SDK
@@ -37,6 +57,14 @@ powershell -ExecutionPolicy Bypass -File build/pack.ps1
 
 アイコンの再生成: `powershell -ExecutionPolicy Bypass -File build/make-icon.ps1`
 
+録画まわりの動作確認用コマンド（開発用）:
+
+```bash
+dotnet run --project tools/Kirinuki.RecordCli -- record-test.mp4 5      # 5 秒録画
+dotnet run --project tools/Kirinuki.RecordCli -- replay <folder> 60 30 20   # 常時録画を 30 秒試す
+dotnet run --project tools/Kirinuki.RecordCli -- samples <file.mp4>     # サンプル数・キーフレームを数える
+```
+
 ## 手動チェックリスト
 
 自動テストでカバーしていない部分です。
@@ -47,11 +75,19 @@ powershell -ExecutionPolicy Bypass -File build/pack.ps1
 - [ ] ブラウザ / Slack / Word などに `Ctrl+V` で貼れる
 - [ ] インストール → スタートメニューから起動 → アンインストール
 - [ ] 二重起動すると既存のウィンドウが前面に出る
+- [ ] 録画した MP4 が他のプレイヤーでも再生でき、音が映像とずれていない
+- [ ] 常時録画を長めに動かしても一時フォルダが設定した長さぶんで頭打ちになる
+- [ ] 常時録画と手動録画を同時に動かしても重くならない（取り込みは共有される）
+- [ ] 常時録画をオフにする / アプリを終了すると一時フォルダが空になる
 
 ## 構成
 
-設計書: [docs/superpowers/specs/2026-09-19-screen-capture-design.md](docs/superpowers/specs/2026-09-19-screen-capture-design.md)
+設計書:
+[画面キャプチャ](docs/superpowers/specs/2026-09-19-screen-capture-design.md) /
+[画面録画](docs/superpowers/specs/2026-11-26-video-capture-design.md)
 
-- `src/Kirinuki.Core` — 画面に依存しない処理（保存・履歴・編集モデル・描画）。テスト対象
+- `src/Kirinuki.Core` — 画面に依存しない処理（保存・履歴・編集モデル・描画・セグメント台帳）。テスト対象
+- `src/Kirinuki.Recording` — 取り込みとエンコード（Windows Graphics Capture / Media Foundation / WASAPI）
 - `src/Kirinuki` — WPF アプリ（トレイ・ホットキー・範囲選択・画面）
+- `tools/Kirinuki.RecordCli` — 録画まわりの開発用ハーネス
 - `tests/Kirinuki.Core.Tests` — xUnit

@@ -57,6 +57,30 @@ internal static partial class Program
             return;
         }
 
+        if (args.Length > 2 && args[0] == "concat")
+        {
+            var log = new List<string>();
+            var output = Path.GetFullPath(args[1]);
+            var inputs = args.Skip(2).Select(Path.GetFullPath).ToList();
+            var joined = Mp4Concat.Join(inputs, output, keepAudio: true, log);
+            foreach (var line in log) Console.WriteLine(line);
+            Console.WriteLine($"joined {inputs.Count} files -> {joined.Duration.TotalSeconds:0.00}s");
+            SampleReport.Run(output);
+            return;
+        }
+
+        if (args.Length > 1 && args[0] == "samples")
+        {
+            SampleReport.Run(Path.GetFullPath(args[1]));
+            return;
+        }
+
+        if (args.Length > 4 && args[0] == "replay")
+        {
+            Replay.Run(MonitorFromPoint(new NativePoint(0, 0), MonitorDefaultToPrimary), args);
+            return;
+        }
+
         if (args.Length > 1 && args[0] == "analyze")
         {
             AudioAnalyzer.Report(Path.GetFullPath(args[1]));

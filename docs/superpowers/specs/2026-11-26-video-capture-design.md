@@ -22,14 +22,17 @@
 ```
 src/Kirinuki.Core/Recording/     画面に依存しない処理（テスト対象）
   SegmentRing                    セグメント台帳・保持期間・削除・保存範囲の選択
-  RecordingSettings              画質・長さ・モニター・保存先
-  VideoItem                      長さ・サイズなど履歴表示用の情報
+  VideoFormatPlanner             解像度・ビットレートの決定（4K 上限、縮小）
+  RecordingSettings / ReplaySettings  画質・長さ・モニター・保存先
 src/Kirinuki.Recording/          ネイティブ寄り（net9.0-windows10.0.19041.0）
   MonitorCapture                 Windows Graphics Capture → D3D11 テクスチャ
-  LoopbackAudio                  WASAPI ループバックで PC の音を取得
+  LoopbackAudioCapture           WASAPI ループバックで PC の音を取得
   VideoEncoder                   Media Foundation SinkWriter（H.264 + AAC）
-  Mp4Remuxer                     セグメント連結・トリミング（再エンコードなし）
-  RecordingService               上記をつなぐ。手動録画と常時録画の両方を駆動
+  CaptureSession / EncoderSink   取り込みを 1 本にまとめ、複数の出力先へ配る
+  MonitorRecorder                手動録画（セッション + MP4 1 本）
+  ReplayRecorder                 常時録画（セグメントの入れ替えと保持、遡って保存）
+  Mp4Trimmer / Mp4Concat         切り抜き・セグメント連結（再エンコードなし）
+src/Kirinuki/                    RecordingController, ReplayController（UI との橋渡し）
 src/Kirinuki/Views/              VideoPlayerView, VideoEditView, ツールバー切り替え
 ```
 
@@ -40,10 +43,12 @@ src/Kirinuki/Views/              VideoPlayerView, VideoEditView, ツールバー
 - 取り込み → エンコード → **10 秒ごとのセグメント MP4** を一時フォルダに書き続ける。
 - セグメントは必ずキーフレームから始める。録画時のキーフレーム間隔は 1 秒。
 - 設定した長さを超えた古いセグメントから削除する。保存操作をしない限り、作業フォルダには何も残らない。
+  セグメント単位で残すため、ディスク上にあるのは「設定した長さ＋書き込み中の 1 本」まで。
 - ホットキーで、直近 N 分ぶんのセグメントを 1 本の MP4 に連結して作業フォルダへ保存する（再エンコードなし、数秒）。保存後も常時録画は続く。
 - 一時フォルダの既定は `%LocalAppData%\Kirinuki\replay`。設定で変更可（別ドライブも可）。
   インストール先の直下には置かない（Velopack のアップデートでフォルダごと入れ替わるため）。
-- アプリ起動時に常時録画は自動では始めない。トレイまたは設定から手動でオンにする。
+- 既定ではアプリ起動時に自動では始めない。ツールバーのスイッチかトレイでオンにする。
+  設定の「アプリの起動時に常時録画を始める」を入れた場合だけ、起動と同時に始まる。
 - 空き容量が 5GB を下回ったら通知して常時録画を停止する。
 - 異常終了した場合、次回起動時に残っているセグメントは削除する（復元はしない）。
 
@@ -82,8 +87,9 @@ src/Kirinuki/Views/              VideoPlayerView, VideoEditView, ツールバー
 | 画質 | 標準（高画質 / 標準 / 縮小 の 3 段階） |
 | フレームレート | 30fps（60fps も選択可） |
 | 音声 | PC の音を録音する（オフにもできる） |
-| 常時録画 | オフ |
-| 遡れる長さ | 5 分（最大 30 分） |
+| 「直近を保存」ホットキー | `Ctrl+Shift+4` |
+| 起動時に常時録画を始める | オフ |
+| 遡れる長さ | 5 分（最大 30 分、1/2/3/5/10/15/20/30 から選択） |
 | 一時フォルダ | `%LocalAppData%\Kirinuki\replay` |
 
 ## エラー時の扱い
@@ -101,6 +107,16 @@ src/Kirinuki/Views/              VideoPlayerView, VideoEditView, ツールバー
   トリミング範囲の計算とキーフレーム吸着、設定の保存と読み込み、ファイル名、履歴での画像と動画の混在と並び順。
 - 手動チェックリスト: 実際の録画（音あり/なし）、常時録画の長時間動作とディスク使用量、遡って保存、
   動画の再生とトリミング、他アプリへの貼り付け、複数モニターでの対象切り替え。
+
+## 実装メモ（作ってみて分かったこと）
+
+- 画面が静止しているとフレームが届かないため、一定間隔で直前のフレームを送り直して
+  フレームレートを一定に保つ。これがないとキーフレームが 1 秒おきに入らず、切り抜きも遡り保存も粗くなる。
+- Media Foundation のシークはこの形式の MP4 では先頭に戻ってしまうので、切り抜きは
+  先頭から圧縮したまま読み進めて必要な範囲だけ書く（25 秒ぶんの連結で 0.2 秒程度）。
+- サンプルを別のファイルへ写すときは、表示時刻（SampleTime）だけでなく
+  デコード時刻（MFSampleExtension_DecodeTimestamp）も一緒にずらす。
+  ずらし忘れると MP4 の書き出し側が黙ってサンプルを捨て、映像が欠ける・長さが狂う。
 
 ## 段階
 

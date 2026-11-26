@@ -18,7 +18,7 @@ public static class Mp4Trimmer
         MediaFoundationRuntime.Startup();
 
         using var reader = MediaFactory.MFCreateSourceReaderFromURL(sourcePath, null);
-        var (videoIndex, audioIndex) = FindStreams(reader);
+        var (videoIndex, audioIndex) = Mp4Io.FindStreams(reader);
         if (videoIndex is null) throw new InvalidOperationException("映像が見つかりませんでした。");
         if (!keepAudio) audioIndex = null;
 
@@ -29,11 +29,7 @@ public static class Mp4Trimmer
         using var videoType = reader.GetNativeMediaType(videoIndex.Value, 0);
         using var audioType = audioIndex is null ? null : reader.GetNativeMediaType(audioIndex.Value, 0);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destinationPath))!);
-        using var writerAttributes = MediaFactory.MFCreateAttributes(1);
-        // Samples are copied compressed; no converter should get in the way.
-        writerAttributes.Set(SinkWriterAttributeKeys.ReadwriteDisableConverters, 1u);
-        using var writer = MediaFactory.MFCreateSinkWriterFromURL(destinationPath, null, writerAttributes);
+                using var writer = Mp4Io.CreatePassthroughWriter(destinationPath);
 
         var streams = new Dictionary<int, int>();
         var videoStream = writer.AddStream(videoType);
@@ -79,7 +75,6 @@ public static class Mp4Trimmer
                 if (firstTimestamp < 0)
                 {
                     if (timestamp < start.Ticks)
-                    if (timestamp < start.Ticks)
                     {
                         Hold(pending, streams, target, sample, timestamp, isVideo: target == videoStream);
                         continue;
@@ -108,7 +103,7 @@ public static class Mp4Trimmer
     private static void Hold(List<(int Stream, IMFSample Sample, long Timestamp)> pending,
         Dictionary<int, int> streams, int target, IMFSample sample, long timestamp, bool isVideo)
     {
-        if (isVideo && IsKeyFrame(sample))
+        if (isVideo && Mp4Io.IsKeyFrame(sample))
         {
             // A new key frame makes everything before it unnecessary.
             foreach (var held in pending) held.Sample.Dispose();
@@ -123,67 +118,22 @@ public static class Mp4Trimmer
         pending.Add((target, sample, timestamp));
     }
 
-    private static bool IsKeyFrame(IMFSample sample)
-    {
-        // A missing attribute means "not a key frame"; Vortice leaves the value untouched
-        // when the lookup fails, so the result has to be checked.
-        var found = sample.GetUInt32(SampleAttributeKeys.CleanPoint, out var cleanPoint);
-        return found.Success && cleanPoint != 0;
-    }
-
     private static void Write(IMFSinkWriter writer, int stream, IMFSample sample, long timestamp, ref long lastEnd)
     {
         using (sample)
         {
             var rebased = Math.Max(0, timestamp);
             sample.SampleTime = rebased;
+            // The decode timestamp has to move with the presentation time: the MP4 sink
+            // writes the clip length from it, and samples it reads as out of order are
+            // quietly thrown away.
+            if (sample.GetUInt64(SampleAttributeKeys.DecodeTimestamp, out _).Success)
+            {
+                sample.Set(SampleAttributeKeys.DecodeTimestamp, (ulong)rebased);
+            }
             writer.WriteSample(stream, sample);
             lastEnd = Math.Max(lastEnd, rebased + Math.Max(0, sample.SampleDuration));
         }
     }
 
-    /// <summary>
-    /// ReadSample reports real stream indexes, not the "first video/audio" shorthands, so
-    /// the actual ones are looked up once up front.
-    /// </summary>
-    private static (int? Video, int? Audio) FindStreams(IMFSourceReader reader)
-    {
-        int? video = null;
-        int? audio = null;
-        for (var index = 0; index < 16 && (video is null || audio is null); index++)
-        {
-            IMFMediaType type;
-            try
-            {
-                type = reader.GetNativeMediaType(index, 0);
-            }
-            catch (SharpGenException)
-            {
-                break;
-            }
-            using (type)
-            {
-                var major = type.MajorType;
-                if (video is null && major == MediaTypeGuids.Video) video = index;
-                else if (audio is null && major == MediaTypeGuids.Audio) audio = index;
-            }
-        }
-        return (video, audio);
-    }
-}
-
-internal static class MediaFoundationRuntime
-{
-    private static bool _started;
-    private static readonly object Gate = new();
-
-    public static void Startup()
-    {
-        lock (Gate)
-        {
-            if (_started) return;
-            MediaFactory.MFStartup(false).CheckError();
-            _started = true;
-        }
-    }
 }

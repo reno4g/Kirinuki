@@ -44,6 +44,13 @@
             <TextBox x:Name="RecordHotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" Padding="6,5" FontWeight="SemiBold"
                      Tag="Record" PreviewKeyDown="HotkeyBox_PreviewKeyDown" Cursor="Hand" />
         </DockPanel>
+        <TextBlock Style="{StaticResource SectionTitle}" Text="常時録画「直近を保存」のホットキー" />
+        <TextBlock Style="{StaticResource Hint}" Text="常時録画がオンのとき、このキーでさかのぼって保存します。" />
+        <DockPanel>
+            <Button DockPanel.Dock="Right" Content="既定に戻す" Click="ResetReplayHotkey_Click" Margin="6,0,0,0" />
+            <TextBox x:Name="ReplayHotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False" Padding="6,5" FontWeight="SemiBold"
+                     Tag="Replay" PreviewKeyDown="HotkeyBox_PreviewKeyDown" Cursor="Hand" />
+        </DockPanel>
         <TextBlock x:Name="HotkeyError" Foreground="#DC2626" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" />
 
         <TextBlock Style="{StaticResource SectionTitle}" Text="録画の設定" />
@@ -71,6 +78,34 @@
             <CheckBox x:Name="AudioCheck" Grid.Row="3" Grid.ColumnSpan="2" Content="PC の音を一緒に録音する" VerticalContentAlignment="Center" />
         </Grid>
         <TextBlock x:Name="SizeHint" Style="{StaticResource Hint}" Margin="0,8,0,0" />
+
+        <TextBlock Style="{StaticResource SectionTitle}" Text="常時録画（さかのぼって保存）" />
+        <TextBlock Style="{StaticResource Hint}"
+                   Text="オンのあいだ録画を続け、設定した長さより古いぶんは順に消していきます。オン / オフはツールバーかトレイから切り替えます。" />
+        <Grid Margin="0,4,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="110" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Text="遡れる長さ" VerticalAlignment="Center" Margin="0,0,0,8" />
+            <ComboBox x:Name="ReplayMinutesBox" Grid.Column="1" Margin="0,0,0,8" SelectionChanged="Quality_Changed" />
+
+            <TextBlock Grid.Row="1" Text="一時フォルダ" VerticalAlignment="Center" Margin="0,0,0,8" />
+            <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,8">
+                <Button DockPanel.Dock="Right" Content="参照…" Click="BrowseReplay_Click" Margin="6,0,0,0" />
+                <TextBox x:Name="ReplayFolderBox" Padding="6,5" VerticalContentAlignment="Center" />
+            </DockPanel>
+
+            <CheckBox x:Name="ReplayAutoStartCheck" Grid.Row="2" Grid.ColumnSpan="2" Content="アプリの起動時に常時録画を始める"
+                      VerticalContentAlignment="Center" />
+        </Grid>
+        <TextBlock x:Name="ReplaySizeHint" Style="{StaticResource Hint}" Margin="0,8,0,0" />
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button Content="キャンセル" IsCancel="True" />

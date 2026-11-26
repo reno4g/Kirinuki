@@ -87,6 +87,14 @@
                         <TextBlock x:Name="RecordText" Text="録画" />
                     </StackPanel>
                 </Button>
+                <ToggleButton x:Name="ReplayButton" Style="{StaticResource ToolSwitch}" AutomationProperties.Name="常時録画切り替え" Checked="ReplayToggle_Changed" Unchecked="ReplayToggle_Changed">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource ViewIcon}" Text="&#xE916;" />
+                        <TextBlock x:Name="ReplayText" Text="常時録画" />
+                    </StackPanel>
+                </ToggleButton>
+                <Button x:Name="ReplaySaveButton" AutomationProperties.Name="直近を保存" Click="ReplaySave_Click" Visibility="Collapsed" />
+                <Rectangle Style="{StaticResource Separator}" />
                 <Button x:Name="EditButton" Content="Edit" Click="Edit_Click" ToolTip="選択中の画像を編集 (Ctrl+E)" />
                 <Button x:Name="ExportButton" Content="エクスポート…" Click="Export_Click" ToolTip="選択中の画像をフォルダに書き出し" />
                 <Button x:Name="DeleteButton" Content="削除" Click="Delete_Click" ToolTip="ごみ箱に移動 (Delete)" />

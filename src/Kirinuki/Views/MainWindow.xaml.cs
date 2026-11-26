@@ -21,6 +21,7 @@ internal partial class MainWindow : Window
     private Point? _dragStart;
     private string? _lastExportFolder;
     private bool _thumbnailPassQueued;
+    private bool _syncingReplay;
 
     public MainWindow(AppController controller)
     {
@@ -34,6 +35,7 @@ internal partial class MainWindow : Window
         Reload();
         SetView(controller.Settings.View, remember: false);
         UpdateRecordingState();
+        UpdateReplayState();
     }
 
     public string CaptureTooltip => $"範囲を選んで撮影 ({_controller.Settings.Hotkey})";
@@ -261,6 +263,41 @@ internal partial class MainWindow : Window
         RecordButton.ToolTip = recording
             ? $"録画を停止 ({_controller.Settings.Recording.Hotkey})"
             : RecordTooltip;
+    }
+
+    /// <summary>
+    /// Also reached when the switch is flipped by automation, so it follows the switch
+    /// rather than the click, and puts it back if the buffer refused to start.
+    /// </summary>
+    private void ReplayToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingReplay) return;
+        var wanted = ReplayButton.IsChecked == true;
+        if (wanted != _controller.Replay.IsRunning) _controller.ToggleReplay();
+        UpdateReplayState();
+    }
+
+    private async void ReplaySave_Click(object sender, RoutedEventArgs e) => await _controller.Replay.SaveAsync();
+
+    /// <summary>
+    /// The always-on buffer: the toggle shows how far back it reaches, and the save button
+    /// only appears while there is something to save.
+    /// </summary>
+    public void UpdateReplayState()
+    {
+        var replay = _controller.Replay;
+        var settings = _controller.Settings.Recording.Replay;
+        var running = replay.IsRunning;
+        _syncingReplay = true;
+        ReplayButton.IsChecked = running;
+        _syncingReplay = false;
+        ReplayText.Text = running ? $"常時録画 {replay.BufferedFor:m\\:ss}" : "常時録画";
+        ReplayButton.ToolTip = running
+            ? $"常時録画を停止（直近 {settings.Minutes} 分を保持）"
+            : $"直近 {settings.Minutes} 分をいつでも保存できるようにする";
+        ReplaySaveButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        ReplaySaveButton.Content = $"直近{settings.Minutes}分を保存";
+        ReplaySaveButton.ToolTip = $"さかのぼって保存 ({settings.SaveHotkey})";
     }
 
     private void Copy_Click(object sender, RoutedEventArgs e) => CopyCurrent();

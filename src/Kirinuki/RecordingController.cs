@@ -15,13 +15,16 @@ internal sealed class RecordingController : IDisposable
 {
     private readonly Func<CaptureStore> _store;
     private readonly Func<RecordingSettings> _settings;
+    private readonly Func<CaptureSession?> _sharedSession;
     private readonly DispatcherTimer _tick;
     private MonitorRecorder? _recorder;
 
-    public RecordingController(Func<CaptureStore> store, Func<RecordingSettings> settings)
+    public RecordingController(Func<CaptureStore> store, Func<RecordingSettings> settings,
+        Func<CaptureSession?>? sharedSession = null)
     {
         _store = store;
         _settings = settings;
+        _sharedSession = sharedSession ?? (() => null);
         _tick = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
         _tick.Tick += (_, _) => Elapsed?.Invoke(this, RecordedFor);
     }
@@ -69,12 +72,18 @@ internal sealed class RecordingController : IDisposable
 
         try
         {
-            var recorder = new MonitorRecorder(monitor.Handle, path,
-                new RecordingOptions(settings.Quality, settings.Fps, settings.CaptureAudio));
+            // While the always-on buffer runs, this recording joins its capture rather than
+            // starting a second one of the same screen.
+            var shared = _sharedSession();
+            var recorder = shared is null
+                ? new MonitorRecorder(monitor.Handle, path,
+                    new RecordingOptions(settings.Quality, settings.Fps, settings.CaptureAudio))
+                : new MonitorRecorder(shared, path);
             recorder.Start();
             _recorder = recorder;
             _started = Stopwatch.GetTimestamp();
-            Log.Info($"recording started {monitor.DeviceName} {recorder.Format.Width}x{recorder.Format.Height}@{recorder.Format.Fps} audio={recorder.HasAudio} -> {path}");
+            Log.Info($"recording started {monitor.DeviceName} {recorder.Format.Width}x{recorder.Format.Height}@{recorder.Format.Fps} " +
+                     $"audio={recorder.HasAudio} shared={shared is not null} -> {path}");
             if (recorder.AudioError is { } audioError)
             {
                 Log.Warn($"audio unavailable: {audioError.Message}");

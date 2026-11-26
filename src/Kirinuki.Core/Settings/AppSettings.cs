@@ -33,6 +33,9 @@ public sealed class RecordingSettings
 
     public bool CaptureAudio { get; set; } = true;
 
+    /// <summary>The always-on recording, which keeps only the last few minutes.</summary>
+    public ReplaySettings Replay { get; set; } = new();
+
     public static HotkeySetting DefaultHotkey { get; } = new(ModifierKeys.Control | ModifierKeys.Shift, Key.D3);
 
     /// <summary>Keeps values written by other versions inside the supported range.</summary>
@@ -43,6 +46,51 @@ public sealed class RecordingSettings
         Quality = Enum.IsDefined(Quality) ? Quality : VideoQuality.Standard,
         Fps = Fps is 30 or 60 ? Fps : 30,
         CaptureAudio = CaptureAudio,
+        Replay = (Replay ?? new ReplaySettings()).Normalized(),
+    };
+}
+
+/// <summary>
+/// Keeps recording in the background and throws away anything older than
+/// <see cref="Minutes"/>, so the last few minutes can always be saved after the fact.
+/// </summary>
+public sealed class ReplaySettings
+{
+    public const int MinMinutes = 1;
+    public const int MaxMinutes = 30;
+
+    /// <summary>Whether the buffer starts with the app; it is otherwise turned on by hand.</summary>
+    public bool AutoStart { get; set; }
+
+    /// <summary>How far back the buffer reaches, in minutes.</summary>
+    public int Minutes { get; set; } = 5;
+
+    /// <summary>Where the segment files are kept, or null for <see cref="DefaultFolder"/>.</summary>
+    public string? Folder { get; set; }
+
+    public HotkeySetting SaveHotkey { get; set; } = DefaultSaveHotkey;
+
+    public static HotkeySetting DefaultSaveHotkey { get; } = new(ModifierKeys.Control | ModifierKeys.Shift, Key.D4);
+
+    /// <summary>
+    /// Under the user's local app data rather than next to the program: an update replaces
+    /// the install folder wholesale, and this buffer can be tens of gigabytes.
+    /// </summary>
+    public static string DefaultFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Kirinuki", "replay");
+
+    [JsonIgnore]
+    public string FolderOrDefault => string.IsNullOrWhiteSpace(Folder) ? DefaultFolder : Folder;
+
+    [JsonIgnore]
+    public TimeSpan Retention => TimeSpan.FromMinutes(Math.Clamp(Minutes, MinMinutes, MaxMinutes));
+
+    public ReplaySettings Normalized() => new()
+    {
+        AutoStart = AutoStart,
+        Minutes = Math.Clamp(Minutes, MinMinutes, MaxMinutes),
+        Folder = string.IsNullOrWhiteSpace(Folder) ? null : Folder,
+        SaveHotkey = SaveHotkey ?? DefaultSaveHotkey,
     };
 }
 
