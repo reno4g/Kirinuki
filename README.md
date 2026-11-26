@@ -82,7 +82,9 @@ dotnet run --project tools/Kirinuki.RecordCli -- samples <file.mp4>     # サン
 
 ## 構成
 
-設計書:
+仕様書: [docs/kirinuki-spec.md](docs/kirinuki-spec.md)（今どう動くかのまとめ）
+
+設計書（検討の経緯）:
 [画面キャプチャ](docs/superpowers/specs/2026-09-19-screen-capture-design.md) /
 [画面録画](docs/superpowers/specs/2026-11-26-video-capture-design.md)
 
