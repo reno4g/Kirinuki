@@ -29,6 +29,16 @@
                     </ToggleButton>
                     <Button x:Name="ClearMosaicButton" Content="モザイクを消す" Click="ClearMosaic_Click" Visibility="Collapsed"
                             ToolTip="置いたモザイクをすべて取り消す" />
+                    <ToggleButton x:Name="CropToggle" Style="{StaticResource Btn}" Checked="CropMode_Changed" Unchecked="CropMode_Changed"
+                                  AutomationProperties.Name="画面の切り抜き" ToolTip="映像の上をドラッグして残す範囲を決める (C)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE7A8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       VerticalAlignment="Center" Margin="0,1,6,0" />
+                            <TextBlock x:Name="CropLabel" Text="画面の切り抜き" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <Button x:Name="ClearCropButton" Content="全画面に戻す" Click="ClearCrop_Click" Visibility="Collapsed"
+                            AutomationProperties.Name="全画面に戻す" ToolTip="画面の切り抜きをやめて元の大きさで書き出す" />
                     <Rectangle Style="{StaticResource Separator}" />
                     <ToggleButton x:Name="AudioToggle" Style="{StaticResource Btn}" IsChecked="True" Checked="Audio_Changed" Unchecked="Audio_Changed"
                                   ToolTip="書き出す動画に音を含めるかどうか">
@@ -108,7 +118,7 @@
 
         <Border Grid.Row="3" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,6">
             <TextBlock x:Name="HintText" Foreground="{StaticResource MutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis"
-                       Text="つまみをドラッグして残す範囲を選択　｜　Space 再生 ・ [ 開始 ・ ] 終了 ・ M モザイク ・ Ctrl+S 保存 ・ Esc 閉じる" />
+                       Text="つまみをドラッグして残す範囲を選択　｜　Space 再生 ・ [ 開始 ・ ] 終了 ・ M モザイク ・ C 画面の切り抜き ・ Ctrl+S 保存 ・ Esc 閉じる" />
         </Border>
     </Grid>
 </UserControl>

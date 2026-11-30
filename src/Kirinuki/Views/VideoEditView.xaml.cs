@@ -27,7 +27,8 @@ internal partial class VideoEditView : UserControl
     private const double MinimumDragPixels = 8;
 
     private readonly DispatcherTimer _tick;
-    private readonly List<MosaicArea> _areas = [];
+    private readonly List<FrameArea> _areas = [];
+    private FrameArea? _crop;
     private CaptureItem? _item;
     private CaptureStore? _store;
     private TimeSpan _duration;
@@ -70,7 +71,9 @@ internal partial class VideoEditView : UserControl
         AudioToggle.IsChecked = true;
         UpdateAudioLabel();
         _areas.Clear();
+        _crop = null;
         MosaicToggle.IsChecked = false;
+        CropToggle.IsChecked = false;
         SetMosaicMode(false);
 
         Media.Source = new Uri(item.FullPath);
@@ -267,10 +270,17 @@ internal partial class VideoEditView : UserControl
         // Cutting without re-encoding starts at the key frame at or before the handle, so
         // the real start can be up to a second earlier. Say so rather than surprise them.
         // A mosaic re-encodes every frame anyway, and then the start is exact.
-        var note = HasMosaic ? "モザイクあり：開始位置はそのまま・書き出しに時間がかかります" : "開始は最大1秒手前になります";
+        var note = Rewrites
+            ? "作り直すので開始位置はそのまま・書き出しに時間がかかります"
+            : "開始は最大1秒手前になります";
         RangeText.Text = $"{Format(_start)} 〜 {Format(_end)}（{Format(kept)}）・ {note}";
+        // A smaller picture needs proportionally fewer bits, so the estimate follows it.
+        var pictureShare = _crop is { } crop && _videoWidth > 0 && _videoHeight > 0
+            ? (double)crop.Width * crop.Height / (_videoWidth * (double)_videoHeight)
+            : 1;
         SizeText.Text = _duration > TimeSpan.Zero
-            ? $"おおよそ {Math.Max(1, (long)(_sourceBytes * (kept.TotalSeconds / _duration.TotalSeconds) / 1024 / 1024))} MB"
+            ? $"おおよそ {Math.Max(1, (long)(_sourceBytes * (kept.TotalSeconds / _duration.TotalSeconds) * pictureShare / 1024 / 1024))} MB"
+              + (_crop is { } size ? $"・{size.Width} × {size.Height}" : "")
             : "";
         SaveButton.IsEnabled = kept > TimeSpan.FromSeconds(0.4);
         UpdatePlayHead();
@@ -292,23 +302,49 @@ internal partial class VideoEditView : UserControl
         AudioIcon.Text = keep ? "" : "";
     }
 
-    // ---- mosaic -----------------------------------------------------------------------
+    // ---- mosaic and picture crop ------------------------------------------------------
 
     private bool MosaicMode => MosaicToggle.IsChecked == true;
 
+    private bool CropMode => CropToggle.IsChecked == true;
+
     private bool HasMosaic => _areas.Count > 0;
+
+    private bool HasCrop => _crop is not null;
+
+    /// <summary>Whether saving has to rebuild the picture rather than copy it across.</summary>
+    private bool Rewrites => HasMosaic || HasCrop;
 
     /// <summary>Follows the switch itself, so automation and the keyboard behave like a click.</summary>
     private void MosaicMode_Changed(object sender, RoutedEventArgs e) => SetMosaicMode(MosaicMode);
+
+    private void CropMode_Changed(object sender, RoutedEventArgs e) => SetCropMode(CropMode);
 
     private void SetMosaicMode(bool on)
     {
         if (MosaicLayer is null) return;
         MosaicToggle.IsChecked = on;
-        MosaicLayer.IsHitTestVisible = on;
+        if (on) CropToggle.IsChecked = false;
+        UpdateDrawingMode();
+    }
+
+    private void SetCropMode(bool on)
+    {
+        if (MosaicLayer is null) return;
+        CropToggle.IsChecked = on;
+        if (on) MosaicToggle.IsChecked = false;
+        UpdateDrawingMode();
+    }
+
+    /// <summary>One layer serves both tools, so what a drag does is decided here.</summary>
+    private void UpdateDrawingMode()
+    {
+        var drawing = MosaicMode || CropMode;
+        MosaicLayer.IsHitTestVisible = drawing;
         // The big play button sits in the middle of the picture and would swallow drags.
-        BigPlayButton.Visibility = on || _playing ? Visibility.Collapsed : Visibility.Visible;
-        MosaicLabel.Text = on ? "描いて指定" : "モザイク";
+        BigPlayButton.Visibility = drawing || _playing ? Visibility.Collapsed : Visibility.Visible;
+        MosaicLabel.Text = MosaicMode ? "描いて指定" : "モザイク";
+        CropLabel.Text = CropMode ? "残す範囲をドラッグ" : "画面の切り抜き";
         UpdateMosaicState();
     }
 
@@ -318,11 +354,18 @@ internal partial class VideoEditView : UserControl
         UpdateMosaicState();
     }
 
+    private void ClearCrop_Click(object sender, RoutedEventArgs e)
+    {
+        _crop = null;
+        UpdateMosaicState();
+    }
+
     private void UpdateMosaicState()
     {
         ClearMosaicButton.Visibility = HasMosaic ? Visibility.Visible : Visibility.Collapsed;
         ClearMosaicButton.Content = _areas.Count > 1 ? $"モザイクを消す（{_areas.Count}）" : "モザイクを消す";
-        SaveButton.Content = HasMosaic ? "モザイクをかけて保存" : "切り抜いて保存";
+        ClearCropButton.Visibility = HasCrop ? Visibility.Visible : Visibility.Collapsed;
+        SaveButton.Content = Rewrites ? "加工して保存" : "切り抜いて保存";
         RedrawAreas();
         UpdateRange();
     }
@@ -338,12 +381,12 @@ internal partial class VideoEditView : UserControl
         return new Rect(new Point((width - shown.Width) / 2, (height - shown.Height) / 2), shown);
     }
 
-    private MosaicArea? ToVideo(Rect rect)
+    private FrameArea? ToVideo(Rect rect)
     {
         var picture = PictureRect();
         if (picture.IsEmpty || picture.Width <= 0) return null;
         var scale = _videoWidth / picture.Width;
-        var area = new MosaicArea(
+        var area = new FrameArea(
             (int)Math.Round((rect.X - picture.X) * scale),
             (int)Math.Round((rect.Y - picture.Y) * scale),
             (int)Math.Round(rect.Width * scale),
@@ -351,7 +394,7 @@ internal partial class VideoEditView : UserControl
         return area.IsEmpty ? null : area;
     }
 
-    private Rect ToDisplay(MosaicArea area)
+    private Rect ToDisplay(FrameArea area)
     {
         var picture = PictureRect();
         if (picture.IsEmpty) return Rect.Empty;
@@ -363,7 +406,7 @@ internal partial class VideoEditView : UserControl
 
     private void MosaicLayer_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (!IsOpen || !MosaicMode) return;
+        if (!IsOpen || (!MosaicMode && !CropMode)) return;
         var point = e.GetPosition(MosaicLayer);
         if (!PictureRect().Contains(point)) return;
         _drawStart = point;
@@ -388,7 +431,8 @@ internal partial class VideoEditView : UserControl
 
         if (drawn.Width >= MinimumDragPixels && drawn.Height >= MinimumDragPixels && ToVideo(drawn) is { } area)
         {
-            _areas.Add(area);
+            if (CropMode) _crop = area;
+            else _areas.Add(area);
         }
         UpdateMosaicState();
     }
@@ -398,6 +442,7 @@ internal partial class VideoEditView : UserControl
         MosaicLayer.Children.Clear();
         _drawing = null;
         if (_videoWidth <= 0) return;
+        if (_crop is { } crop) DrawCrop(crop);
         foreach (var area in _areas)
         {
             var box = NewRectangle(dashed: false);
@@ -405,6 +450,54 @@ internal partial class VideoEditView : UserControl
             MosaicLayer.Children.Add(box);
             MosaicLayer.Children.Add(RemoveBadge(area));
         }
+    }
+
+    /// <summary>Dims everything that is about to be cut away and labels the size that is left.</summary>
+    private void DrawCrop(FrameArea crop)
+    {
+        var picture = PictureRect();
+        var kept = ToDisplay(crop);
+        if (picture.IsEmpty || kept.IsEmpty) return;
+
+        var outside = new GeometryGroup { FillRule = FillRule.EvenOdd };
+        outside.Children.Add(new RectangleGeometry(picture));
+        outside.Children.Add(new RectangleGeometry(kept));
+        MosaicLayer.Children.Add(new System.Windows.Shapes.Path
+        {
+            Data = outside,
+            Fill = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)),
+            IsHitTestVisible = false,
+        });
+
+        var frame = new Rectangle
+        {
+            Width = Math.Max(0, kept.Width),
+            Height = Math.Max(0, kept.Height),
+            Stroke = Brushes.White,
+            StrokeThickness = 1.5,
+            StrokeDashArray = [4, 3],
+            IsHitTestVisible = false,
+        };
+        Canvas.SetLeft(frame, kept.X);
+        Canvas.SetTop(frame, kept.Y);
+        MosaicLayer.Children.Add(frame);
+
+        var label = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(200, 0, 0, 0)),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 2, 6, 2),
+            IsHitTestVisible = false,
+            Child = new TextBlock
+            {
+                Text = $"{crop.Width} × {crop.Height}",
+                Foreground = Brushes.White,
+                FontSize = 11,
+            },
+        };
+        Canvas.SetLeft(label, kept.X + 4);
+        Canvas.SetTop(label, Math.Max(picture.Y, kept.Y - 22));
+        MosaicLayer.Children.Add(label);
     }
 
     private static Rectangle NewRectangle(bool dashed) => new()
@@ -417,7 +510,7 @@ internal partial class VideoEditView : UserControl
     };
 
     /// <summary>A small x in the corner of each area, so one can be taken back on its own.</summary>
-    private Button RemoveBadge(MosaicArea area)
+    private Button RemoveBadge(FrameArea area)
     {
         var rect = ToDisplay(area);
         var button = new Button
@@ -457,7 +550,7 @@ internal partial class VideoEditView : UserControl
     {
         if (_item is not { } item || _store is not { } store || _export is not null) return;
         var keepAudio = AudioToggle.IsChecked == true;
-        var areas = _areas.ToList();
+        var request = new RewriteRequest(_areas.ToList(), _crop, _start, _end, keepAudio);
         var start = _start;
         var end = _end;
 
@@ -474,17 +567,17 @@ internal partial class VideoEditView : UserControl
         try
         {
             TrimResult result;
-            if (areas.Count > 0)
+            if (request.ChangesPixels)
             {
-                // Hiding part of the picture means re-encoding, so it takes a while and can
-                // be stopped. The upside is that the clip starts exactly where it was asked.
+                // Changing the picture means re-encoding, so it takes a while and can be
+                // stopped. The upside is that the clip starts exactly where it was asked.
                 ShowProgress(0);
                 var progress = new Progress<double>(ShowProgress);
-                var request = new MosaicRequest(areas, start, end, keepAudio);
-                result = await Task.Run(() => Mp4Mosaic.Apply(item.FullPath, destination, request, progress, export.Token),
+                result = await Task.Run(() => Mp4Rewriter.Apply(item.FullPath, destination, request, progress, export.Token),
                     export.Token);
-                Log.Info($"mosaic {item.FileName} -> {IOPath.GetFileName(result.Path)} " +
-                         $"({areas.Count} areas, {result.Duration.TotalSeconds:0.0}s audio={keepAudio})");
+                Log.Info($"rewrote {item.FileName} -> {IOPath.GetFileName(result.Path)} " +
+                         $"({request.Mosaics.Count} mosaics, crop={request.Crop?.ToString() ?? "none"}, " +
+                         $"{result.Duration.TotalSeconds:0.0}s audio={keepAudio})");
             }
             else
             {
@@ -518,7 +611,7 @@ internal partial class VideoEditView : UserControl
 
     private void ResumeAfterFailedSave(CaptureItem item)
     {
-        SaveButton.Content = HasMosaic ? "モザイクをかけて保存" : "切り抜いて保存";
+        SaveButton.Content = Rewrites ? "加工して保存" : "切り抜いて保存";
         SaveButton.IsEnabled = true;
         Media.Source = new Uri(item.FullPath);
     }
@@ -527,7 +620,7 @@ internal partial class VideoEditView : UserControl
     {
         ProgressPanel.Visibility = Visibility.Visible;
         ProgressBarControl.Value = Math.Clamp(done * 100, 0, 100);
-        ProgressText.Text = $"モザイクをかけて書き出し中… {done * 100:0}%";
+        ProgressText.Text = $"作り直して書き出し中… {done * 100:0}%";
     }
 
     private void CancelExport_Click(object sender, RoutedEventArgs e) => _export?.Cancel();
@@ -557,6 +650,7 @@ internal partial class VideoEditView : UserControl
             case Key.OemOpenBrackets: SetStart_Click(this, e); break;
             case Key.OemCloseBrackets: SetEnd_Click(this, e); break;
             case Key.M when Keyboard.Modifiers == ModifierKeys.None: SetMosaicMode(!MosaicMode); break;
+            case Key.C when Keyboard.Modifiers == ModifierKeys.None: SetCropMode(!CropMode); break;
             case Key.S when ctrl: _ = SaveAsync(); break;
             case Key.Escape: TryClose(); break;
             default: e.Handled = false; break;

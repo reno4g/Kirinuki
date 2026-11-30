@@ -57,9 +57,9 @@ internal static partial class Program
             return;
         }
 
-        if (args.Length > 5 && args[0] == "mosaic")
+        if (args.Length > 2 && args[0] == "rewrite")
         {
-            MosaicRun.Run(args);
+            RewriteRun.Run(args);
             return;
         }
 

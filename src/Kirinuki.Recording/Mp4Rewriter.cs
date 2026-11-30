@@ -4,25 +4,32 @@ using Vortice.MediaFoundation;
 
 namespace Kirinuki.Recording;
 
-/// <summary>What to hide, and which part of the video to keep.</summary>
-public sealed record MosaicRequest(IReadOnlyList<MosaicArea> Areas, TimeSpan Start, TimeSpan End, bool KeepAudio)
+/// <summary>
+/// What to hide, what part of the picture to keep, and which stretch of time to keep.
+/// Areas are in the source video's own pixels.
+/// </summary>
+public sealed record RewriteRequest(
+    IReadOnlyList<FrameArea> Mosaics, FrameArea? Crop, TimeSpan Start, TimeSpan End, bool KeepAudio)
 {
     public TimeSpan Length => End - Start;
+
+    /// <summary>Whether the picture itself changes, which is what makes a rewrite necessary.</summary>
+    public bool ChangesPixels => Mosaics.Count > 0 || Crop is not null;
 }
 
 /// <summary>
-/// Blocks out fixed areas for the whole clip. Unlike a plain trim this has to decode and
-/// encode every frame, because the pixels themselves change — so it takes a while and can
-/// be cancelled. In exchange the clip starts exactly where it was asked to, with no
-/// snapping to a key frame.
+/// The one path that changes the picture itself: hiding areas, cutting the frame down, or
+/// both. Every frame has to be decoded and encoded again, so it takes a while and can be
+/// cancelled. In exchange the clip starts exactly where it was asked to, with no snapping
+/// to a key frame.
 /// </summary>
-public static unsafe class Mp4Mosaic
+public static unsafe class Mp4Rewriter
 {
-    public static TrimResult Apply(string sourcePath, string destinationPath, MosaicRequest request,
+    public static TrimResult Apply(string sourcePath, string destinationPath, RewriteRequest request,
         IProgress<double>? progress = null, CancellationToken cancel = default)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(request.Start, request.End);
-        if (request.Areas.Count == 0) throw new ArgumentException("モザイクの範囲がありません。", nameof(request));
+        if (!request.ChangesPixels) throw new ArgumentException("書き直す内容がありません。", nameof(request));
         MediaFoundationRuntime.Startup();
 
         using var readerAttributes = MediaFactory.MFCreateAttributes(1);
@@ -42,11 +49,15 @@ public static unsafe class Mp4Mosaic
         RequestDecodedVideo(reader, videoIndex.Value, width, height);
         if (audioIndex is not null) RequestDecodedAudio(reader, audioIndex.Value);
 
-        using var writer = CreateWriter(destinationPath, reader, videoIndex.Value, audioIndex,
-            width, height, fps, sourceBitrate, out var videoStream, out var audioStream);
+        var crop = request.Crop?.Clamp(width, height);
+        if (crop is { IsEmpty: true }) crop = null;
+        var output = crop is { } kept ? (Width: kept.Width, Height: kept.Height) : (Width: width, Height: height);
 
-        var block = Nv12Mosaic.BlockFor(width);
-        var areas = request.Areas.Select(a => a.Clamp(width, height)).Where(a => !a.IsEmpty).ToList();
+        using var writer = CreateWriter(destinationPath, reader, videoIndex.Value, audioIndex,
+            output, fps, sourceBitrate, width * height, out var videoStream, out var audioStream);
+
+        var block = Nv12Frame.BlockFor(width);
+        var areas = request.Mosaics.Select(a => a.Clamp(width, height)).Where(a => !a.IsEmpty).ToList();
         var start = request.Start.Ticks;
         var end = request.End.Ticks;
         var streams = new Dictionary<int, int> { [videoIndex.Value] = videoStream };
@@ -75,9 +86,10 @@ public static unsafe class Mp4Mosaic
                 if (timestamp < start) continue;
 
                 var isVideo = target == videoStream;
+                var write = sample;
                 if (isVideo)
                 {
-                    HideAreas(sample, width, height, areas, block);
+                    write = PrepareFrame(sample, width, height, areas, block, crop);
                     frames++;
                     var percent = (int)((timestamp - start) * 100 / Math.Max(1, end - start));
                     if (percent != reported)
@@ -88,12 +100,13 @@ public static unsafe class Mp4Mosaic
                 }
 
                 var rebased = timestamp - start;
-                sample.SampleTime = rebased;
-                if (sample.GetUInt64(SampleAttributeKeys.DecodeTimestamp, out _).Success)
+                write.SampleTime = rebased;
+                if (write.GetUInt64(SampleAttributeKeys.DecodeTimestamp, out _).Success)
                 {
-                    sample.Set(SampleAttributeKeys.DecodeTimestamp, (ulong)rebased);
+                    write.Set(SampleAttributeKeys.DecodeTimestamp, (ulong)rebased);
                 }
-                writer.WriteSample(target, sample);
+                writer.WriteSample(target, write);
+                if (!ReferenceEquals(write, sample)) write.Dispose();
                 if (isVideo) lastEnd = Math.Max(lastEnd, rebased + Math.Max(0, sample.SampleDuration));
             }
         }
@@ -104,37 +117,65 @@ public static unsafe class Mp4Mosaic
         return new TrimResult(destinationPath, request.Start, TimeSpan.FromTicks(lastEnd));
     }
 
-    /// <summary>Applies the mosaic to the decoded frame, in place.</summary>
-    private static void HideAreas(IMFSample sample, int width, int height, IReadOnlyList<MosaicArea> areas, int block)
+    /// <summary>
+    /// Hides the areas in the decoded frame and, when the picture is being cut down,
+    /// copies the kept part into a frame of its own. Returns what to hand the encoder:
+    /// the sample that came in, unless it was cropped.
+    /// </summary>
+    private static IMFSample PrepareFrame(IMFSample sample, int width, int height,
+        IReadOnlyList<FrameArea> areas, int block, FrameArea? crop)
     {
-        if (areas.Count == 0) return;
+        if (areas.Count == 0 && crop is null) return sample;
         using var buffer = sample.ConvertToContiguousBuffer();
         using var buffer2D = buffer.QueryInterfaceOrNull<IMF2DBuffer>();
 
+        IntPtr data;
+        int stride;
         if (buffer2D is not null)
         {
-            buffer2D.Lock2D(out var scanline0, out var pitch);
-            try
-            {
-                var length = Math.Abs(pitch) * height * 3 / 2;
-                Nv12Mosaic.Apply(new Span<byte>((void*)scanline0, length), width, height, Math.Abs(pitch), areas, block);
-            }
-            finally
-            {
-                buffer2D.Unlock2D();
-            }
-            return;
+            buffer2D.Lock2D(out data, out var pitch);
+            stride = Math.Abs(pitch);
+        }
+        else
+        {
+            buffer.Lock(out data, out _, out _);
+            stride = width;
         }
 
-        buffer.Lock(out var data, out _, out var currentLength);
         try
         {
-            Nv12Mosaic.Apply(new Span<byte>((void*)data, currentLength), width, height, width, areas, block);
+            var frame = new Span<byte>((void*)data, stride * height * 3 / 2);
+            if (areas.Count > 0) Nv12Frame.Mosaic(frame, width, height, stride, areas, block);
+            return crop is { } kept ? CropFrame(sample, frame, height, stride, kept) : sample;
+        }
+        finally
+        {
+            if (buffer2D is not null) buffer2D.Unlock2D();
+            else buffer.Unlock();
+        }
+    }
+
+    /// <summary>Copies the kept part of the frame into a new, packed sample of that size.</summary>
+    private static IMFSample CropFrame(IMFSample source, ReadOnlySpan<byte> frame, int height, int stride, FrameArea crop)
+    {
+        var length = crop.Width * crop.Height * 3 / 2;
+        using var buffer = MediaFactory.MFCreateMemoryBuffer(length);
+        buffer.Lock(out var destination, out _, out _);
+        try
+        {
+            Nv12Frame.Crop(frame, height, stride, crop, new Span<byte>((void*)destination, length), crop.Width);
         }
         finally
         {
             buffer.Unlock();
         }
+        buffer.CurrentLength = length;
+
+        var cropped = MediaFactory.MFCreateSample();
+        cropped.AddBuffer(buffer);
+        cropped.SampleTime = source.SampleTime;
+        cropped.SampleDuration = source.SampleDuration;
+        return cropped;
     }
 
     private static (int Width, int Height, int Fps, int Bitrate) ReadVideoInfo(IMFSourceReader reader, int videoIndex)
@@ -153,9 +194,7 @@ public static unsafe class Mp4Mosaic
         }
 
         var bitrate = type.GetUInt32(MediaTypeAttributeKeys.AvgBitrate, out var average).Success ? (int)average : 0;
-        // Re-encoding at less than the original would show; the planner sets a sane floor.
-        var floor = VideoFormatPlanner.Plan(width, height, VideoQuality.Standard, fps).BitrateBps;
-        return (width, height, fps, Math.Clamp(Math.Max(bitrate, floor), VideoFormatPlanner.MinBitrate, VideoFormatPlanner.MaxBitrate));
+        return (width, height, fps, bitrate);
     }
 
     /// <summary>Asks the reader to decode into NV12, the format the encoder takes.</summary>
@@ -177,8 +216,17 @@ public static unsafe class Mp4Mosaic
     }
 
     private static IMFSinkWriter CreateWriter(string destinationPath, IMFSourceReader reader, int videoIndex,
-        int? audioIndex, int width, int height, int fps, int bitrate, out int videoStream, out int? audioStream)
+        int? audioIndex, (int Width, int Height) output, int fps, int sourceBitrate, int sourcePixels,
+        out int videoStream, out int? audioStream)
     {
+        var (width, height) = output;
+        // Keep the original's bitrate for the part of the picture that is kept, but never
+        // less than a fresh standard recording of that size would use.
+        var shareOfSource = (long)sourceBitrate * width * height / Math.Max(1, sourcePixels);
+        var floor = VideoFormatPlanner.Plan(width, height, VideoQuality.Standard, fps).BitrateBps;
+        var bitrate = (int)Math.Clamp(Math.Max(shareOfSource, floor),
+            VideoFormatPlanner.MinBitrate, VideoFormatPlanner.MaxBitrate);
+
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destinationPath))!);
         using var attributes = MediaFactory.MFCreateAttributes(2);
         attributes.Set(SinkWriterAttributeKeys.ReadwriteEnableHardwareTransforms, 1u);
@@ -196,8 +244,27 @@ public static unsafe class Mp4Mosaic
         videoOut.Set(MediaTypeAttributeKeys.MaxKeyframeSpacing, (uint)fps);
         videoStream = writer.AddStream(videoOut);
 
+        // Without a crop the decoder's own frames go straight in, with whatever line
+        // padding they carry. A cropped frame is built here, packed and at the new size.
         using var videoIn = reader.GetCurrentMediaType(videoIndex);
-        writer.SetInputMediaType(videoStream, videoIn, null);
+        videoIn.GetUInt64(MediaTypeAttributeKeys.FrameSize, out var decodedSize);
+        var cropping = (int)(decodedSize >> 32) != width || (int)(decodedSize & 0xFFFFFFFF) != height;
+        if (!cropping)
+        {
+            writer.SetInputMediaType(videoStream, videoIn, null);
+        }
+        else
+        {
+            using var cropped = MediaFactory.MFCreateMediaType();
+            cropped.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video);
+            cropped.Set(MediaTypeAttributeKeys.Subtype, VideoFormatGuids.NV12);
+            cropped.Set(MediaTypeAttributeKeys.InterlaceMode, 2u);
+            cropped.Set(MediaTypeAttributeKeys.FrameSize, Pack(width, height));
+            cropped.Set(MediaTypeAttributeKeys.FrameRate, Pack(fps, 1));
+            cropped.Set(MediaTypeAttributeKeys.PixelAspectRatio, Pack(1, 1));
+            cropped.Set(MediaTypeAttributeKeys.DefaultStride, (uint)width);
+            writer.SetInputMediaType(videoStream, cropped, null);
+        }
 
         audioStream = null;
         if (audioIndex is not null)
