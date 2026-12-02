@@ -14,6 +14,9 @@ dotnet tool restore | Out-Null
 dotnet test tests\Kirinuki.Core.Tests -c Release --nologo
 if ($LASTEXITCODE -ne 0) { throw "tests failed" }
 
+# The guide ships with the app, so it is written fresh from its source every time.
+& (Join-Path $PSScriptRoot "make-guide.ps1")
+
 # Self-contained: the installed app needs no .NET runtime on the machine.
 Remove-Item -Recurse -Force publish -ErrorAction SilentlyContinue
 dotnet publish src\Kirinuki -c Release -r win-x64 --self-contained -p:Version=$Version -o publish --nologo

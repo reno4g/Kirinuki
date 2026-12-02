@@ -74,6 +74,7 @@ internal sealed class AppController
         _tray.ReplaySaveRequested += (_, _) => _ = Replay.SaveAsync();
         _tray.OpenRequested += (_, _) => ShowMainWindow();
         _tray.OpenFolderRequested += (_, _) => OpenWorkFolder();
+        _tray.GuideRequested += (_, _) => ShowGuide();
         _tray.SettingsRequested += (_, _) => ShowSettings();
         _tray.ExitRequested += (_, _) => Exit();
 
@@ -86,6 +87,7 @@ internal sealed class AppController
         RegisterHotkey();
 
         ShowMainWindow();
+        ShowGuideOnFirstRun();
         if (Settings.Recording.Replay.AutoStart) Replay.Start();
     }
 
@@ -247,6 +249,33 @@ internal sealed class AppController
         Log.Warn($"hotkeys unavailable: {string.Join(", ", taken)}");
         NotifyError("ホットキーを登録できませんでした",
             $"{string.Join("と", taken)} は他のアプリが使用中です。設定で別のキーを選んでください。トレイのメニューからは操作できます。");
+    }
+
+    /// <summary>Opens the guide that ships with the app, in the machine's PDF reader.</summary>
+    public void ShowGuide()
+    {
+        if (UserGuide.TryOpen()) return;
+        NotifyError("使い方を開けませんでした", $"{UserGuide.Path} を開けるアプリが見つかりませんでした。");
+    }
+
+    /// <summary>
+    /// After installing, the guide opens by itself once. The version it was shown for is
+    /// remembered, so it never opens again on its own.
+    /// </summary>
+    private void ShowGuideOnFirstRun()
+    {
+        if (!string.IsNullOrEmpty(Settings.GuideSeenVersion)) return;
+        Settings.GuideSeenVersion = typeof(AppController).Assembly.GetName().Version?.ToString() ?? "1";
+        try
+        {
+            _settingsStore.Save(Settings);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Not worth bothering anyone about: at worst the guide opens once more.
+            Log.Warn($"guide flag not saved: {e.Message}");
+        }
+        if (UserGuide.TryOpen()) Log.Info("guide opened on first run");
     }
 
     public void OpenWorkFolder()

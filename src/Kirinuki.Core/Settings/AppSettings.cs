@@ -16,6 +16,12 @@ public sealed class AppSettings
 
     public RecordingSettings Recording { get; set; } = new();
 
+    /// <summary>
+    /// The version whose guide was shown. It stays null until the guide has been seen,
+    /// which is what makes it open by itself the first time after installing.
+    /// </summary>
+    public string? GuideSeenVersion { get; set; }
+
     public static string DefaultWorkFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Kirinuki");
 }

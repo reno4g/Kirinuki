@@ -113,6 +113,8 @@
                 </RadioButton>
 
                 <Button DockPanel.Dock="Right" Content="設定" Click="Settings_Click" Margin="0" />
+                <Button DockPanel.Dock="Right" Content="使い方" Click="Guide_Click" AutomationProperties.Name="使い方"
+                        ToolTip="使い方（PDF）を開く" />
                 <Button DockPanel.Dock="Right" x:Name="FolderButton" Click="Folder_Click" ToolTip="作業フォルダを開く"
                         Background="Transparent" BorderThickness="0" Foreground="{StaticResource MutedBrush}">
                     <TextBlock x:Name="FolderText" TextTrimming="CharacterEllipsis" MaxWidth="360" />

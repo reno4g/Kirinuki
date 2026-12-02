@@ -43,6 +43,7 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add("Kirinuki を開く", null, (_, _) => OpenRequested?.Invoke(this, EventArgs.Empty));
         menu.Items.Add("作業フォルダを開く", null, (_, _) => OpenFolderRequested?.Invoke(this, EventArgs.Empty));
         menu.Items.Add("設定…", null, (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty));
+        menu.Items.Add("使い方（PDF）", null, (_, _) => GuideRequested?.Invoke(this, EventArgs.Empty));
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add("終了", null, (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty));
 
@@ -69,6 +70,7 @@ internal sealed class TrayIcon : IDisposable
     public event EventHandler? OpenRequested;
     public event EventHandler? OpenFolderRequested;
     public event EventHandler? SettingsRequested;
+    public event EventHandler? GuideRequested;
     public event EventHandler? ExitRequested;
 
     public void SetHotkeyLabels(string? capture, string? record, string? replaySave)

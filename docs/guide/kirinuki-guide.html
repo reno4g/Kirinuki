@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Kirinuki の使い方</title>
+<style>
+  @page { size: A4; margin: 14mm 15mm 13mm; }
+
+  :root {
+    --ink: #18181B;
+    --muted: #6B7280;
+    --line: #E4E4E7;
+    --surface: #F7F7F8;
+    --accent: #2563EB;
+    --accent-soft: #EFF4FF;
+    --red: #DC2626;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font-family: "Yu Gothic UI", "Meiryo", sans-serif;
+    font-size: 10.2pt;
+    line-height: 1.75;
+    color: var(--ink);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  h1 { font-size: 23pt; margin: 0 0 2mm; letter-spacing: .01em; }
+  h2 {
+    font-size: 13pt;
+    margin: 0 0 3mm;
+    padding-left: 9mm;
+    position: relative;
+    line-height: 1.4;
+  }
+  h2 .n {
+    position: absolute;
+    left: 0;
+    top: .1em;
+    width: 7mm;
+    height: 7mm;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    font-size: 9.5pt;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  h3 { font-size: 10.5pt; margin: 4mm 0 1.5mm; }
+  p { margin: 0 0 2mm; }
+  ul, ol { margin: 0 0 2mm; padding-left: 5.5mm; }
+  li { margin-bottom: 1mm; }
+  small { color: var(--muted); font-size: 8.8pt; }
+
+  /* --- cover ------------------------------------------------------------ */
+  .cover {
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 5mm;
+    margin-bottom: 7mm;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8mm;
+  }
+  .cover .lead { color: var(--muted); font-size: 9.6pt; margin: 0; max-width: 115mm; }
+  .cover .ver { color: var(--muted); font-size: 8.8pt; text-align: right; white-space: nowrap; }
+
+  /* Sections flow across pages; only the small blocks are kept whole. */
+  section { margin-bottom: 7mm; }
+  h2, h3 { break-after: avoid; }
+  .note, .bar, .cards, .cols, table, .steps > li, ul, ol { break-inside: avoid; }
+
+  /* --- keys and chips --------------------------------------------------- */
+  kbd {
+    font-family: "Yu Gothic UI", sans-serif;
+    font-size: 8.8pt;
+    font-weight: 700;
+    border: 1px solid #C9CBD1;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: #fff;
+    padding: 0 1.4mm;
+    white-space: nowrap;
+  }
+  .chip {
+    display: inline-block;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: #fff;
+    padding: .3mm 2mm;
+    font-size: 9pt;
+    white-space: nowrap;
+  }
+  .chip.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .chip .dot { color: var(--red); }
+
+  /* --- boxes ------------------------------------------------------------ */
+  .steps { counter-reset: step; list-style: none; padding: 0; margin: 0; }
+  .steps > li {
+    counter-increment: step;
+    position: relative;
+    padding-left: 7mm;
+    margin-bottom: 1.8mm;
+  }
+  .steps > li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: .25em;
+    width: 4.6mm;
+    height: 4.6mm;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 8pt;
+    font-weight: 700;
+    line-height: 4.6mm;
+    text-align: center;
+  }
+
+  .note {
+    background: var(--surface);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 6px 6px 0;
+    padding: 2.5mm 3.5mm;
+    margin: 2.5mm 0;
+    font-size: 9.4pt;
+  }
+  .note b { color: var(--accent); }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.6mm;
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 2.4mm 3mm;
+    margin: 2mm 0 3mm;
+  }
+  .bar .sep { width: 1px; height: 4.5mm; background: var(--line); margin: 0 .8mm; }
+  .bar .label { color: var(--muted); font-size: 8.6pt; margin-right: .5mm; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 9.4pt; }
+  th, td { text-align: left; padding: 1.5mm 2mm; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 8.8pt; border-bottom: 1px solid #C9CBD1; }
+  td.k { white-space: nowrap; width: 38mm; }
+
+  .cols { display: flex; gap: 6mm; }
+  .cols > div { flex: 1; }
+
+  .cards { display: flex; gap: 3mm; margin: 2mm 0 0; }
+  .card {
+    flex: 1;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 2.5mm 3mm;
+    font-size: 9.3pt;
+  }
+  .card b { display: block; margin-bottom: .8mm; }
+
+  footer {
+    border-top: 1px solid var(--line);
+    margin-top: 6mm;
+    padding-top: 2.5mm;
+    color: var(--muted);
+    font-size: 8.6pt;
+  }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div>
+    <h1>Kirinuki の使い方</h1>
+    <p class="lead">画面を切り抜いて貼る。画面を録画する。あとから隠す・切り抜く。<br>
+      全部ローカルに保存され、どこにもアップロードされません。</p>
+  </div>
+  <div class="ver">バージョン 0.7.0<br>Windows 10 (2004) / 11</div>
+</div>
+
+<section>
+  <h2><span class="n">1</span>まずは画面を切り抜く</h2>
+  <ol class="steps">
+    <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd> を押す（タスクトレイのアイコン右クリック →「撮影」でも同じ）。</li>
+    <li>画面が暗くなったら、撮りたいところを<b>ドラッグ</b>。やめるときは <kbd>Esc</kbd> か右クリック。</li>
+    <li>離した瞬間に<b>クリップボードにコピー</b>され、同時にファイルとしても保存されます。</li>
+    <li>貼りたいアプリで <kbd>Ctrl</kbd> + <kbd>V</kbd>。</li>
+  </ol>
+  <div class="note">
+    保存先は <b>ピクチャ ＼ Kirinuki</b>（設定で変更できます）。アプリの一覧から、あとで何度でも呼び出せます。
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">2</span>アプリの画面</h2>
+  <p>トレイのアイコンをクリックすると開きます。ウィンドウを閉じても終了せず、トレイに残ります。</p>
+  <div class="bar">
+    <span class="chip primary">＋ 撮影</span>
+    <span class="chip"><span class="dot">●</span> 録画</span>
+    <span class="chip">常時録画</span>
+    <span class="chip">Edit</span>
+    <span class="chip">エクスポート…</span>
+    <span class="chip">削除</span>
+    <span class="sep"></span>
+    <span class="chip">リスト</span>
+    <span class="chip">グリッド</span>
+  </div>
+  <ul>
+    <li>左（またはグリッド）が履歴。<b>作業フォルダの中身そのもの</b>が並びます。新しい順。</li>
+    <li>選ぶと右に大きく表示。右下のボタンでコピー（動画は「ファイルをコピー」）。</li>
+    <li>画像はそのまま<b>ドラッグして他のアプリに渡せます</b>。</li>
+    <li>右クリックから コピー / Edit / エクスポート / エクスプローラーで表示 / 削除。削除はごみ箱行きです。</li>
+  </ul>
+</section>
+
+<section>
+  <h2><span class="n">3</span>画像を編集する（Edit）</h2>
+  <p>画像を選んで <span class="chip">Edit</span>（<kbd>Ctrl</kbd> + <kbd>E</kbd>）。</p>
+  <table>
+    <tr><th>道具</th><th>キー</th><th>できること</th></tr>
+    <tr><td class="k">選択</td><td class="k"><kbd>V</kbd></td><td>選ぶ・動かす・角で大きさ変更・<kbd>Delete</kbd> で削除</td></tr>
+    <tr><td class="k">矢印 / 四角 / 線</td><td class="k"><kbd>A</kbd> <kbd>R</kbd> <kbd>L</kbd></td><td>色 6 色・太さ 3 段階</td></tr>
+    <tr><td class="k">テキスト</td><td class="k"><kbd>T</kbd></td><td>クリックした場所に入力。白いふち付きで見やすい</td></tr>
+    <tr><td class="k">モザイク / ぼかし</td><td class="k"><kbd>M</kbd> <kbd>B</kbd></td><td>隠したい範囲をドラッグ。かたちは下記</td></tr>
+    <tr><td class="k">トリミング</td><td class="k"><kbd>C</kbd></td><td>残す範囲を決めて <kbd>Enter</kbd></td></tr>
+  </table>
+
+  <h3>隠すかたちを選ぶ</h3>
+  <div class="bar">
+    <span class="label">かたち</span>
+    <span class="chip">四角</span>
+    <span class="chip">まる</span>
+    <span class="chip">囲む</span>
+  </div>
+  <ul>
+    <li><b>囲む</b>は、隠したいものを<b>なぞる</b>とその形のまま隠れます。</li>
+    <li>置いたあと「選択」で選ぶと、上に出るハンドルで<b>斜めに回せます</b>（<kbd>Shift</kbd> で 22.5 度ずつ）。</li>
+  </ul>
+
+  <div class="note">
+    <b>元画像は消えません。</b> 描いたものは別ファイルに記録されているので、保存したあとに Edit を開き直して、
+    動かす・消す・角度を変えることができます。<br>
+    <kbd>Ctrl</kbd> + <kbd>Z</kbd> で元に戻す、<kbd>Ctrl</kbd> + <kbd>S</kbd>（または「完了」）で保存とコピー。
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">4</span>画面を録画する</h2>
+  <ol class="steps">
+    <li><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>3</kbd>、または <span class="chip"><span class="dot">●</span> 録画</span> で開始。</li>
+    <li>録画中はトレイのアイコンに赤い印が付き、ボタンが「停止 (0:42)」に変わります。</li>
+    <li>もう一度同じキーで停止。作業フォルダに MP4 が保存され、その場で再生できます。</li>
+  </ol>
+  <div class="cards">
+    <div class="card"><b>入るもの</b>モニター 1 枚ぶんの映像と、PC で鳴っている音。</div>
+    <div class="card"><b>容量の目安</b>標準画質・3440×1440・30fps で 約 43 MB/分。</div>
+    <div class="card"><b>設定</b>モニター・画質・30/60fps・音のオンオフ。</div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">5</span>常時録画（さかのぼって保存）</h2>
+  <p>「いま録っておけばよかった」をなくす機能です。</p>
+  <ol class="steps">
+    <li><span class="chip">常時録画</span> を押してオンにする（トレイからも切り替えられます）。</li>
+    <li>オンのあいだ録り続けますが、<b>設定した長さ（既定 5 分）より古いぶんは自動で消えます</b>。</li>
+    <li>残したい場面のあとで <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>4</kbd>。直近 5 分が 1 本の動画として保存されます。</li>
+  </ol>
+  <ul>
+    <li>保存は<b>一瞬</b>です（作り直さずにつなぐだけ）。保存したあとも録画は続きます。</li>
+    <li>遡れる長さは 1〜30 分。一時ファイルの置き場所も設定で変えられます（別のドライブも可）。</li>
+    <li>空き容量が 5GB を下回ると、知らせて自動で止まります。オフにすると一時ファイルは消えます。</li>
+  </ul>
+</section>
+
+<section>
+  <h2><span class="n">6</span>動画を編集する</h2>
+  <p>動画を選んで <span class="chip">Edit</span>。できるのは次の 4 つです。</p>
+  <table>
+    <tr><th>やること</th><th>操作</th><th>メモ</th></tr>
+    <tr><td class="k">時間の切り抜き</td><td>下のバーの<b>つまみ</b>をドラッグ。<kbd>[</kbd> <kbd>]</kbd> で再生位置を開始 / 終了に</td><td>一瞬で終わります</td></tr>
+    <tr><td class="k">音のオン / オフ</td><td><span class="chip">音あり</span> を押して切り替え</td><td></td></tr>
+    <tr><td class="k">モザイク</td><td><span class="chip">モザイク</span>（<kbd>M</kbd>）→ 映像の上をドラッグ</td><td>動画のあいだずっと同じ場所を隠します</td></tr>
+    <tr><td class="k">画面の切り抜き</td><td><span class="chip">画面の切り抜き</span>（<kbd>C</kbd>）→ 残す範囲をドラッグ</td><td>外側が暗くなり、書き出しサイズが出ます</td></tr>
+  </table>
+  <div class="note">
+    モザイクや画面の切り抜きを付けると、映像を<b>作り直す</b>ため時間がかかります（目安: 動画の長さの 1/4 ほど）。
+    進み具合が表示され、途中で中止できます。そのかわり開始位置はドラッグしたとおりちょうどになります。<br>
+    保存は<b>元の動画を残したまま</b>、新しい動画（<span class="chip">○○_trim.mp4</span>）として作られます。
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">7</span>設定</h2>
+  <div class="cols">
+    <div>
+      <ul>
+        <li><b>作業フォルダ</b> — 画像と動画の保存先</li>
+        <li><b>ホットキー</b> — 撮影 / 録画 / 直近を保存</li>
+        <li><b>録画するモニター</b>・画質・なめらかさ</li>
+      </ul>
+    </div>
+    <div>
+      <ul>
+        <li><b>PC の音を録音する</b> — オン / オフ</li>
+        <li><b>遡れる長さ</b>・一時フォルダ</li>
+        <li><b>起動時に常時録画を始める</b> — 既定はオフ</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">8</span>ショートカット一覧</h2>
+  <div class="cols">
+    <div>
+      <table>
+        <tr><th colspan="2">どこでも</th></tr>
+        <tr><td class="k"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>2</kbd></td><td>撮影</td></tr>
+        <tr><td class="k"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>3</kbd></td><td>録画 開始 / 停止</td></tr>
+        <tr><td class="k"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>4</kbd></td><td>常時録画から直近を保存</td></tr>
+        <tr><th colspan="2">一覧で</th></tr>
+        <tr><td class="k"><kbd>Ctrl</kbd>+<kbd>C</kbd></td><td>コピー</td></tr>
+        <tr><td class="k"><kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Edit を開く</td></tr>
+        <tr><td class="k"><kbd>Delete</kbd></td><td>ごみ箱へ</td></tr>
+      </table>
+    </div>
+    <div>
+      <table>
+        <tr><th colspan="2">画像の Edit</th></tr>
+        <tr><td class="k"><kbd>V</kbd> <kbd>A</kbd> <kbd>R</kbd> <kbd>L</kbd> <kbd>T</kbd> <kbd>M</kbd> <kbd>B</kbd> <kbd>C</kbd></td><td>道具の切り替え</td></tr>
+        <tr><td class="k"><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>元に戻す / やり直し</td></tr>
+        <tr><td class="k"><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>完了（保存してコピー）</td></tr>
+        <tr><th colspan="2">動画の Edit</th></tr>
+        <tr><td class="k"><kbd>Space</kbd></td><td>再生 / 一時停止</td></tr>
+        <tr><td class="k"><kbd>[</kbd> <kbd>]</kbd></td><td>開始 / 終了をここに</td></tr>
+        <tr><td class="k"><kbd>M</kbd> / <kbd>C</kbd></td><td>モザイク / 画面の切り抜き</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">9</span>困ったときは</h2>
+  <table>
+    <tr><td class="k">ホットキーが効かない</td><td>他のアプリが同じキーを使っています。設定で別のキーに変更してください。トレイのメニューからはいつでも操作できます。</td></tr>
+    <tr><td class="k">保存できない</td><td>作業フォルダに書き込めません。設定で別のフォルダを選んでください（画像はクリップボードに残っています）。</td></tr>
+    <tr><td class="k">録画に音が入らない</td><td>PC から音が鳴っていない、または再生デバイスがありません。マイクの音は入りません。</td></tr>
+    <tr><td class="k">動画が重い・大きい</td><td>設定で画質を「標準」や「半分に縮小」に。常時録画は遡れる長さを短くすると一時ファイルも小さくなります。</td></tr>
+    <tr><td class="k">うまく動かない</td><td>記録が <span class="chip">%AppData%＼Kirinuki＼logs＼app.log</span> にあります。</td></tr>
+  </table>
+</section>
+
+<footer>
+  Kirinuki — 画像と動画はすべてこの PC の中だけに保存されます。アップロードも URL 発行もありません。<br>
+  この使い方は、アプリのトレイメニュー「使い方」からいつでも開けます。
+</footer>
+
+</body>
+</html>

@@ -20,6 +20,10 @@
 Edit モードの加工内容は作業フォルダ内の隠しフォルダ `.kirinuki` に保存されるので、後から描いたものを動かしたり消したりできます。
 モザイクとぼかしは**四角・まる・なぞって囲んだ形**から選べ、置いたあとに選択すると上に出るハンドルで**斜めに回せます**（Shift で 22.5 度ずつ）。
 
+インストール後の初回起動で、使い方の PDF が一度だけ自動で開きます。あとからは
+ツールバーの「使い方」かトレイメニューの「使い方（PDF）」でいつでも開けます
+（中身は [docs/guide/kirinuki-guide.html](docs/guide/kirinuki-guide.html) から作られます）。
+
 ウィンドウを閉じても最小化してもトレイに残ります（タスクバーからは消えます）。トレイアイコンをクリックすると戻ります。
 終了はトレイアイコンの右クリック →「終了」。
 
@@ -64,6 +68,12 @@ powershell -ExecutionPolicy Bypass -File build/pack.ps1
 
 アイコンの再生成: `powershell -ExecutionPolicy Bypass -File build/make-icon.ps1`
 
+使い方 PDF の作り直し（`build/pack.ps1` からも自動で呼ばれます。Edge か Chrome が必要）:
+
+```bash
+powershell -ExecutionPolicy Bypass -File build/make-guide.ps1
+```
+
 録画まわりの動作確認用コマンド（開発用）:
 
 ```bash
@@ -83,6 +93,7 @@ dotnet run --project tools/Kirinuki.RecordCli -- rewrite <file.mp4> mosaic 300 2
 - [ ] ブラウザ / Slack / Word などに `Ctrl+V` で貼れる
 - [ ] インストール → スタートメニューから起動 → アンインストール
 - [ ] 二重起動すると既存のウィンドウが前面に出る
+- [ ] インストール直後の初回起動で使い方 PDF が開き、2 回目以降は開かない
 - [ ] 録画した MP4 が他のプレイヤーでも再生でき、音が映像とずれていない
 - [ ] モザイクを付けて保存した動画で、隠した場所が最初から最後までずれずに隠れている
 - [ ] 画面を切り抜いて保存した動画が指定どおりの大きさで、色ずれや横ずれがない

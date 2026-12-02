@@ -438,6 +438,8 @@ internal partial class MainWindow : Window
         if (_items.Count > 0) list.SelectedIndex = Math.Clamp(index, 0, _items.Count - 1);
     }
 
+    private void Guide_Click(object sender, RoutedEventArgs e) => _controller.ShowGuide();
+
     private void Settings_Click(object sender, RoutedEventArgs e) => _controller.ShowSettings();
 
     private void Folder_Click(object sender, RoutedEventArgs e) => _controller.OpenWorkFolder();
