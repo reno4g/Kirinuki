@@ -121,3 +121,7 @@ dotnet run --project tools/Kirinuki.RecordCli -- rewrite <file.mp4> mosaic 300 2
 - `src/Kirinuki` — WPF アプリ（トレイ・ホットキー・範囲選択・画面）
 - `tools/Kirinuki.RecordCli` — 録画まわりの開発用ハーネス
 - `tests/Kirinuki.Core.Tests` — xUnit
+
+## ライセンス
+
+[MIT License](LICENSE)。配布物に含まれるライブラリについては [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) を参照してください。
