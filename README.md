@@ -3,6 +3,13 @@
 画面の一部をサッと切り抜いて、クリップボード経由でどこにでも貼れる Windows 常駐アプリ。
 画面の録画（MP4）と、さかのぼって保存できる常時録画も入っています。
 
+## ダウンロード
+
+[**最新版をダウンロード**](https://github.com/reno4g/Kirinuki/releases/latest) — `Kirinuki-win-Setup.exe` を実行するだけで使えます
+（.NET のインストールや管理者権限は不要）。インストールせずに使うなら `Kirinuki-win-Portable.zip`。
+
+署名していないため、ダウンロード時に SmartScreen の警告が出ます。「詳細情報」→「実行」で起動できます。
+
 ## 使い方
 
 | 操作 | 方法 |
