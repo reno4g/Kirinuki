@@ -5,3 +5,6 @@ obj/
 publish/
 releases/
 TestResults/
+
+# A zip of the source tree got committed once by accident.
+*.zip
